@@ -94,84 +94,52 @@ class TestCli(unittest.TestCase):
 		self.assertEqual(error.exception.code, 0)
 		self.assertIn('{delete,rename,start}', output.getvalue())
 
-	# Verify CLI operations against Git metadata and isolated local directories.
+	# Delegate all project ownership operations and preserve the exec boundary.
 	# ----------------------------------------------------------------------
 	def test_project_commands(self):
-		git       = Mock()
-		service   = Mock()
-		constants = Mock(
-			ALMASI_CLOUD_OWNER       = 'cloud',
-			ALMASI_TEMPLATE_OWNER    = 'templates',
-			GH_WORDWIELD_CLOUD_TOKEN = 'test-token'
-		)
+		service = Mock()
+		caller  = Mock()
+
 		libraries = SimpleNamespace(
-			a       = SimpleNamespace(services=SimpleNamespace(Git=git)),
-			project = SimpleNamespace(Constants=constants, services=SimpleNamespace(Project=service))
+			a       = SimpleNamespace(Thread=Mock(return_value=caller)),
+			project = SimpleNamespace(services=SimpleNamespace(Project=service))
 		)
 
-		environment = {
-			'ALMASI_USER'              : 'ignored',
-			'ALMASI_CLOUD_OWNER'       : 'ignored-cloud',
-			'ALMASI_TEMPLATE_OWNER'    : 'ignored-templates',
-			'GH_WORDWIELD_CLOUD_TOKEN' : 'ignored-token'
-		}
-		git.list_remotes.return_value = {
-			'alice.demo'           : None,
-			'alice.demo.weather'   : 'Weather',
-			'alice.demo.calendar'  : 'Calendar',
-			'alice.empty'          : None,
-			'bob.demo.foreign'     : 'Foreign',
-			'alice.demo.bad.extra' : 'Invalid'
-		}
-		with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, environment), \
-			patch.object(project_commands, 'almasi', libraries), \
-			patch.dict(os.environ, {'HOME': directory}):
-			with self.assertRaises(ValueError):
-				cli.Cli()._dispatch(['project', 'start', 'demo'])
-			with self.assertRaises(ValueError):
-				cli.Cli()._dispatch(['project', 'rename', 'alice.demo', 'bob.next'])
-			constants.initialize.assert_not_called()
-			git.list_remotes.assert_not_called()
-			cli.Cli()._dispatch(['project', 'delete', 'alice.demo'])
-			service.delete.assert_called_once_with('alice.demo')
+		with tempfile.TemporaryDirectory() as directory:
+			checkout = os.path.join(directory, 'alice.demo')
+			caller.run.return_value.get_result.return_value = checkout
 
-			git.exists_remote.return_value = False
-			git.is_cloned.return_value     = False
-
-			root     = os.path.join(os.path.realpath(directory), 'almasi', 'users', 'alice')
-			checkout = os.path.join(root, 'projects', 'demo', 'alice.demo')
-			git.clone.side_effect          = lambda owner, name, path, **kwargs: os.makedirs(path)
-			git.get_remote.return_value    = ('cloud', 'alice.demo')
-			with patch('os.chdir') as chdir, patch('os.execv') as execute:
+			with (
+				patch.object(project_commands, 'almasi', libraries),
+				patch('os.chdir') as chdir,
+				patch('os.execv') as execute
+			):
 				cli.Cli()._dispatch(['project', 'start', 'alice.demo'])
+				caller.start.assert_called_once_with()
+				caller.run.assert_called_once_with(service.prepare, 'alice.demo')
+				caller.stop.assert_called_once_with()
 				chdir.assert_called_once_with(checkout)
 				execute.assert_called_once_with(
 					sys.executable,
 					[sys.executable, os.path.join(checkout, 'project.py'), 'alice.demo']
 				)
-			git.create_remote.assert_called_once_with(
-				'cloud',
-				'alice.demo',
-				from_owner = 'templates',
-				from_name  = 'almasi.project.template',
-				token      = 'test-token'
-			)
-			git.clone.assert_called_once_with('cloud', 'alice.demo', checkout, token='test-token')
 
-			path = os.path.join(root, '.secrets', '.env')
-			constants.initialize.assert_called_once_with(path)
-			constants.initialize.reset_mock()
+				cli.Cli()._dispatch(['project', 'rename', 'alice.demo', 'alice.next'])
+				service.rename.assert_called_once_with('alice.demo', 'alice.next')
 
-			cli.Cli()._dispatch(['project', 'rename', 'alice.demo', 'alice.next'])
-			constants.initialize.assert_called_once_with(path)
-			self.assertEqual({call.args for call in git.rename_remote.call_args_list}, {
-				('cloud', 'alice.demo', 'alice.next'),
-				('cloud', 'alice.demo.weather', 'alice.next.weather'),
-				('cloud', 'alice.demo.calendar', 'alice.next.calendar')
-			})
-			destination = os.path.join(root, 'projects', 'next', 'alice.next')
-			self.assertTrue(os.path.isdir(destination))
-			git.set_remote.assert_called_once_with(checkout, 'cloud', 'alice.next')
+				cli.Cli()._dispatch(['project', 'delete', 'alice.demo'])
+				service.delete.assert_called_once_with('alice.demo')
+
+				caller.run.return_value.get_result.side_effect = ValueError('Invalid name')
+				execute.reset_mock()
+				chdir.reset_mock()
+
+				with self.assertRaises(ValueError):
+					cli.Cli()._dispatch(['project', 'start', 'demo'])
+
+				self.assertEqual(caller.stop.call_count, 2)
+				chdir.assert_not_called()
+				execute.assert_not_called()
 
 	# Reset is not part of the project lifecycle API.
 	# ----------------------------------------------------------------------
