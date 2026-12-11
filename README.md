@@ -5,10 +5,10 @@ The loader acquires and updates this library before executing its entry.
 
 ```sh
 almasi <controller> <method> <args>
-almasi library run hub run apodgorny demo
-almasi project run demo apodgorny
+almasi project start demo
+almasi project list
 almasi library test o
-almasi library run hub --help
+almasi library run o --help
 almasi project --help
 ```
 
@@ -26,22 +26,24 @@ selected library's standalone entry from the caller's directory; test executes
 dependency installation and process replacement to the loader. Neither returns
 on successful execution.
 
-The project controller forwards the following commands to the standalone Hub
-entry, where the Project service owns their implementation. The CLI takes the
-project name first, followed by the user; the standalone Hub entry remains
-user-first:
+The project controller uses the current user's namespace:
 
 ```sh
-almasi project run <project> <user>
-almasi project delete <project> <user>
-almasi project rename <project> <user> <new_name>
+almasi project start <project>
+almasi project list
+almasi project delete <project>
+almasi project rename <project> <new_name>
 ```
 
-Delete permanently removes the cloud repositories and local workspace including
-ontology. Rename preserves repository history and local state. The caller must
-stop Hub, App and all Sources before either operation; no stopped-state check
-is performed. There is no reset operation. Use the coordinated Hub update and
-read its [Project API](https://github.com/WordWield/almasi.hub/blob/master/docs/project.md).
+Set ALMASI_USER, ALMASI_CLOUD_OWNER, ALMASI_TEMPLATE_OWNER and
+GH_WORDWIELD_CLOUD_TOKEN in the environment. Explicit user.project is
+accepted in place of a short name. Start acquires the concrete project
+repository from almasi.project.template if absent and executes its entry.
+Ctrl+C stops the foreground project. List groups GitHub repository names
+and descriptions without cloning. Delete delegates to Project.delete.
+Rename preserves repository history and moves the local workspace.
+Stop all project and app processes before delete or rename. These operations
+are not atomic across repositories; failures propagate. There is no reset.
 
 The previous flat `almasi run` and `almasi test` commands are now
 `almasi library run` and `almasi library test`.
