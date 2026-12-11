@@ -5,8 +5,7 @@ The loader acquires and updates this library before executing its entry.
 
 ```sh
 almasi <controller> <method> <args>
-almasi project start demo
-almasi project list
+almasi project start alexander.demo
 almasi library test o
 almasi library run o --help
 almasi project --help
@@ -26,22 +25,24 @@ selected library's standalone entry from the caller's directory; test executes
 dependency installation and process replacement to the loader. Neither returns
 on successful execution.
 
-The project controller uses the current user's namespace:
+The project controller requires explicit full project identities:
 
 ```sh
-almasi project start <project>
-almasi project list
-almasi project delete <project>
-almasi project rename <project> <new_name>
+almasi project start <user.project>
+almasi project delete <user.project>
+almasi project rename <user.project> <user.new_project>
 ```
 
-Set ALMASI_USER, ALMASI_CLOUD_OWNER, ALMASI_TEMPLATE_OWNER and
-GH_WORDWIELD_CLOUD_TOKEN in the environment. Explicit user.project is
-accepted in place of a short name. Start acquires the concrete project
-repository from almasi.project.template if absent and executes its entry.
-Workspaces live under `~/almasi/projects/<user>/<project>/`.
-Ctrl+C stops the foreground project. List groups GitHub repository names
-and descriptions without cloning. Delete delegates to Project.delete.
+The selected user's private UTF-8 file
+`~/almasi/users/<user>/.secrets/.env` (chmod 600) must contain
+`GH_WORDWIELD_CLOUD_TOKEN`. The native Project Constants singleton supplies
+default repository owners `wordwield-cloud` and `WordWield`, overridable
+in .env. Ambient environment variables do not select the user or owners.
+Start acquires the concrete project repository from almasi.project.template
+if absent and executes its entry. Workspaces live under
+`~/almasi/users/<user>/projects/<project>/`. The former workspace is not
+migrated automatically. Ctrl+C stops the foreground project. Use the
+filesystem to list local projects. Delete delegates to Project.delete.
 Rename preserves repository history and moves the local workspace.
 Stop all project and app processes before delete or rename. These operations
 are not atomic across repositories; failures propagate. There is no reset.

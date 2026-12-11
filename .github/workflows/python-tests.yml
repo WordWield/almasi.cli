@@ -1,4 +1,5 @@
 name: CLI Python tests
+run-name: 'almasi.cli:${{ github.event_name == ''pull_request'' && format(''#{0}'', github.event.pull_request.number) || github.ref_name }}:CLI Python tests'
 
 on:
   pull_request:
@@ -58,6 +59,8 @@ jobs:
           export PATH="$work/venv/bin:$PATH"
           python -m pip install ./loader
           tar -C cli --exclude=.git -cf - . | tar -C "$ALMASI_PATH/almasi.cli" -xf -
+          export HOME="$work/home"
+          mkdir -p "$HOME"
           almasi project --help
           almasi library --help
           almasi library test cli
