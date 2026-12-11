@@ -89,6 +89,7 @@ class Project:
 		name : str  # Full user.project name.
 	):
 		'Create or start a named project.'
+
 		name     = self._get_name(name)
 		checkout = os.path.join(self._get_workspace(name), name)
 
@@ -132,6 +133,7 @@ class Project:
 		name : str  # Full user.project name.
 	):
 		'Permanently delete a project. Stop all its processes first.'
+
 		almasi.project.services.Project.delete(self._get_name(name))
 
 	# Rename the exact repository family and preserve its local workspace.
@@ -142,6 +144,7 @@ class Project:
 		new_name : str   # New full user.project name within the same user.
 	):
 		'Rename a project. Stop all its processes first.'
+
 		name       = self._get_name(name)
 		target     = self._get_name(new_name)
 		can_rename = (
