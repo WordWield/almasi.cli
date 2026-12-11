@@ -20,8 +20,8 @@ class Project:
 
 	_ROOT         = '~/almasi'  # Local project workspaces.
 	_TEMPLATE     = 'almasi.project.template'  # Independent project repository source.
-	_NAME_PATTERN = r'[A-Za-z0-9_][A-Za-z0-9_-]*\.[A-Za-z0-9_][A-Za-z0-9_-]*'  # Full project identity.
-	_APP_PATTERN  = r'[A-Za-z][A-Za-z0-9_]*'  # One app name component.
+	_NAME_PATTERN = r'([A-Za-z0-9_][A-Za-z0-9_-]*)\.([A-Za-z0-9_][A-Za-z0-9_-]*)'  # Full project identity.
+	_APP_PATTERN  = r'(?:\.([A-Za-z][A-Za-z0-9_]*))?'  # Optional app name suffix.
 
 	# ======================================================================
 	# PRIVATE METHODS
@@ -32,7 +32,7 @@ class Project:
 	def _get_name(self, name):
 		result = name if '.' in name else os.environ['ALMASI_USER'] + '.' + name
 
-		if not re.fullmatch(self._NAME_PATTERN, result):
+		if re.fullmatch(self._NAME_PATTERN, result) is None:
 			raise ValueError('Expected a valid project name')
 
 		return result
@@ -42,10 +42,15 @@ class Project:
 	def _get_workspace(self, name):
 		result = os.path.join(os.path.realpath(os.path.expanduser(self._ROOT)), *name.split('.'))
 
-		if os.path.realpath(result) != result:
-			raise ValueError(f'Symbolic link in project workspace: {result}')
+		if os.path.realpath(result) != result or (os.path.lexists(result) and not os.path.isdir(result)):
+			raise ValueError(f'Unexpected project workspace: {result}')
 
 		return result
+
+	# Resolve the Git service and operation-scoped cloud credentials.
+	# ----------------------------------------------------------------------
+	def _get_git(self):
+		return almasi.a.services.Git, os.environ['ALMASI_CLOUD_OWNER'], os.environ['GH_WORDWIELD_CLOUD_TOKEN']
 
 	# ======================================================================
 	# PUBLIC METHODS
@@ -58,16 +63,13 @@ class Project:
 		name: str  # Project name, optionally qualified by user.
 	):
 		'Create or start a named project.'
-		name      = self._get_name(name)
-		workspace = self._get_workspace(name)
-		checkout  = os.path.join(workspace, name)
-		git       = almasi.a.services.Git
-		owner     = os.environ['ALMASI_CLOUD_OWNER']
-		token     = os.environ['GH_WORDWIELD_CLOUD_TOKEN']
+		name     = self._get_name(name)
+		checkout = os.path.join(self._get_workspace(name), name)
+		git, owner, token = self._get_git()
 
 		if os.path.realpath(checkout) == checkout:
 			if os.path.lexists(checkout):
-				if git.is_cloned(checkout) and git.get_remote(checkout) == (owner, name):
+				if git.get_remote(checkout) == (owner, name):
 					caller = almasi.a.Thread()
 					caller.start()
 					try:
@@ -81,7 +83,6 @@ class Project:
 					git.create_remote(owner, name, from_owner=os.environ['ALMASI_TEMPLATE_OWNER'],
 						from_name=self._TEMPLATE, token=token)
 
-				os.makedirs(workspace, exist_ok=True)
 				git.clone(owner, name, checkout, token=token)
 
 			os.chdir(checkout)
@@ -89,23 +90,22 @@ class Project:
 		else:
 			raise ValueError(f'Symbolic link in project checkout: {checkout}')
 
-
 	# Display GitHub's project and app inventory without local acquisition.
 	# ----------------------------------------------------------------------
 	def list(self):
 		'List projects and their apps with GitHub descriptions.'
-		user    = os.environ['ALMASI_USER']
-		git     = almasi.a.services.Git
-		remotes = git.list_remotes(os.environ['ALMASI_CLOUD_OWNER'], token=os.environ['GH_WORDWIELD_CLOUD_TOKEN'])
+		git, owner, token = self._get_git()
+		pattern  = re.compile(self._NAME_PATTERN + self._APP_PATTERN)
 		projects = {}
 
-		for repo, description in sorted(remotes.items()):
-			parts = repo.split('.')
-			if parts[0] == user and len(parts) in (2, 3) and re.fullmatch(self._NAME_PATTERN, '.'.join(parts[:2])):
-				if len(parts) == 2:
-					projects.setdefault(parts[1], {})
-				elif re.fullmatch(self._APP_PATTERN, parts[2]):
-					projects.setdefault(parts[1], {})[parts[2]] = description
+		for repo, description in sorted(git.list_remotes(owner, token=token).items()):
+			match = pattern.fullmatch(repo)
+			if match is not None:
+				user, name, app = match.groups()
+				if user == os.environ['ALMASI_USER']:
+					apps = projects.setdefault(name, {})
+					if app is not None:
+						apps[app] = description
 
 		for name, apps in sorted(projects.items()):
 			print(f'Project "{name}"')
@@ -132,35 +132,33 @@ class Project:
 	):
 		'Rename a project. Stop all its processes first.'
 		name   = self._get_name(name)
-		target = name.split('.')[0] + '.' + new_name
+		target = self._get_name(name.split('.')[0] + '.' + new_name)
 
-		if re.fullmatch(self._NAME_PATTERN, target) and target != name:
+		if target != name:
 			workspace   = self._get_workspace(name)
 			destination = self._get_workspace(target)
-			git         = almasi.a.services.Git
-			owner       = os.environ['ALMASI_CLOUD_OWNER']
-			token       = os.environ['GH_WORDWIELD_CLOUD_TOKEN']
-			remotes     = git.list_remotes(owner, token=token)
-			repositories = {repo: target + repo[len(name):] for repo in remotes if
-				re.fullmatch(re.escape(name) + rf'(?:\.{self._APP_PATTERN})?', repo)}
+			git, owner, token = self._get_git()
+			remotes      = git.list_remotes(owner, token=token)
+			pattern      = re.compile(re.escape(name) + self._APP_PATTERN)
+			repositories = {repo: target + repo[len(name):] for repo in remotes if pattern.fullmatch(repo)}
 
 			if not os.path.lexists(destination) and not any(repo.casefold() == target.casefold() or
 				repo.casefold().startswith(target.casefold() + '.') for repo in remotes):
-				if (repositories or os.path.isdir(workspace)) and (os.path.isdir(workspace) or not os.path.lexists(workspace)):
-					if os.path.isdir(workspace):
-						for repo in os.listdir(workspace):
-							checkout = os.path.join(workspace, repo)
-							if repo in repositories or git.is_cloned(checkout) or re.fullmatch(re.escape(name) + rf'(?:\.{self._APP_PATTERN})?', repo):
-								if repo not in repositories or os.path.realpath(checkout) != checkout or not git.is_cloned(checkout) or git.get_remote(checkout) != (owner, repo) or os.path.lexists(os.path.join(workspace, repositories[repo])):
-									raise ValueError(f'Unexpected checkout: {checkout}')
-
+				if repositories or os.path.isdir(workspace):
+					checkouts = {}
+					for repo in os.listdir(workspace) if os.path.isdir(workspace) else ():
+						checkout = os.path.join(workspace, repo)
+						if pattern.fullmatch(repo) or git.is_cloned(checkout):
+							if repo in repositories and os.path.realpath(checkout) == checkout and not os.path.lexists(os.path.join(workspace, repositories[repo])) and git.get_remote(checkout) == (owner, repo):
+								checkouts[repo] = checkout
+							else:
+								raise ValueError(f'Unexpected checkout: {checkout}')
 
 					for repo, renamed in repositories.items():
 						git.rename_remote(owner, repo, renamed, token=token)
-						checkout = os.path.join(workspace, repo)
-						if os.path.isdir(checkout):
-							git.set_remote(checkout, owner, renamed)
-							os.rename(checkout, os.path.join(workspace, renamed))
+						if repo in checkouts:
+							git.set_remote(checkouts[repo], owner, renamed)
+							os.rename(checkouts[repo], os.path.join(workspace, renamed))
 
 					if os.path.isdir(workspace):
 						os.rename(workspace, destination)

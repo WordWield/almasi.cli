@@ -119,6 +119,8 @@ class TestCli(unittest.TestCase):
 			git.exists_remote.return_value = False
 			git.is_cloned.return_value = False
 			checkout = os.path.join(directory, 'alice', 'demo', 'alice.demo')
+			git.clone.side_effect = lambda owner, name, path, **kwargs: os.makedirs(path)
+			git.get_remote.return_value = ('cloud', 'alice.demo')
 			with patch('os.chdir') as chdir, patch('os.execv') as execute:
 				cli.Cli()._dispatch(['project', 'start', 'demo'])
 				chdir.assert_called_once_with(checkout)
@@ -133,7 +135,8 @@ class TestCli(unittest.TestCase):
 				('cloud', 'alice.demo.weather', 'alice.next.weather'),
 				('cloud', 'alice.demo.calendar', 'alice.next.calendar')
 			})
-			self.assertTrue(os.path.isdir(os.path.join(directory, 'alice', 'next')))
+			self.assertTrue(os.path.isdir(os.path.join(directory, 'alice', 'next', 'alice.next')))
+			git.set_remote.assert_called_once_with(checkout, 'cloud', 'alice.next')
 
 	# Reset is not part of the project lifecycle API.
 	# ----------------------------------------------------------------------
