@@ -137,8 +137,9 @@ class TestCli(unittest.TestCase):
 
 			git.exists_remote.return_value = False
 			git.is_cloned.return_value     = False
-			root                           = os.path.join(os.path.realpath(directory), 'almasi', 'users', 'alice')
-			checkout                       = os.path.join(root, 'projects', 'demo', 'alice.demo')
+
+			root     = os.path.join(os.path.realpath(directory), 'almasi', 'users', 'alice')
+			checkout = os.path.join(root, 'projects', 'demo', 'alice.demo')
 			git.clone.side_effect          = lambda owner, name, path, **kwargs: os.makedirs(path)
 			git.get_remote.return_value    = ('cloud', 'alice.demo')
 			with patch('os.chdir') as chdir, patch('os.execv') as execute:

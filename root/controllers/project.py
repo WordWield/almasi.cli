@@ -18,8 +18,9 @@ import almasi
 
 class Project:
 
-	_ROOT         = '~/almasi/users'                                               # Root of user-owned workspaces.
-	_TEMPLATE     = 'almasi.project.template'                                      # Independent project repository source.
+	_ROOT     = '~/almasi/users'           # Root of user-owned workspaces.
+	_TEMPLATE = 'almasi.project.template'  # Independent project repository source.
+
 	_NAME_PATTERN = r'([A-Za-z0-9_][A-Za-z0-9_-]*)\.([A-Za-z0-9_][A-Za-z0-9_-]*)'  # Full project identity.
 	_APP_PATTERN  = r'(?:\.([A-Za-z][A-Za-z0-9_]*))?'                              # Optional app name suffix.
 
@@ -41,6 +42,7 @@ class Project:
 	# ----------------------------------------------------------------------
 	def _get_workspace(self, name):
 		user, project_name = name.split('.')
+
 		root         = os.path.realpath(os.path.expanduser(self._ROOT))
 		workspace    = os.path.join(root, user, 'projects', project_name)
 		is_directory = os.path.isdir(workspace) or not os.path.lexists(workspace)
@@ -63,6 +65,7 @@ class Project:
 		if os.path.realpath(path) == path:
 			constants = almasi.project.Constants
 			constants.initialize(path)
+
 			owner = constants.ALMASI_CLOUD_OWNER
 			token = getattr(constants, 'GH_WORDWIELD_CLOUD_TOKEN', None)
 
@@ -158,7 +161,8 @@ class Project:
 			}
 
 			is_available = not os.path.lexists(destination) and not any(
-				repo.casefold() == target.casefold() or repo.casefold().startswith(target.casefold() + '.')
+				repo.casefold() == target.casefold()
+				or repo.casefold().startswith(target.casefold() + '.')
 				for repo in remotes
 			)
 
@@ -173,7 +177,8 @@ class Project:
 
 						if is_checkout:
 							is_valid = (
-								repo in repositories and os.path.realpath(checkout) == checkout
+								repo in repositories
+								and os.path.realpath(checkout) == checkout
 								and not os.path.lexists(os.path.join(workspace, repositories[repo]))
 								and git.get_remote(checkout) == (owner, repo)
 							)
