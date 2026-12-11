@@ -39,6 +39,7 @@ Set ALMASI_USER, ALMASI_CLOUD_OWNER, ALMASI_TEMPLATE_OWNER and
 GH_WORDWIELD_CLOUD_TOKEN in the environment. Explicit user.project is
 accepted in place of a short name. Start acquires the concrete project
 repository from almasi.project.template if absent and executes its entry.
+Workspaces live under `~/almasi/projects/<user>/<project>/`.
 Ctrl+C stops the foreground project. List groups GitHub repository names
 and descriptions without cloning. Delete delegates to Project.delete.
 Rename preserves repository history and moves the local workspace.

@@ -18,7 +18,7 @@ import almasi
 
 class Project:
 
-	_ROOT         = '~/almasi'  # Local project workspaces.
+	_ROOT         = '~/almasi/projects'  # Local project workspaces.
 	_TEMPLATE     = 'almasi.project.template'  # Independent project repository source.
 	_NAME_PATTERN = r'([A-Za-z0-9_][A-Za-z0-9_-]*)\.([A-Za-z0-9_][A-Za-z0-9_-]*)'  # Full project identity.
 	_APP_PATTERN  = r'(?:\.([A-Za-z][A-Za-z0-9_]*))?'  # Optional app name suffix.

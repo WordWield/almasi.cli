@@ -108,7 +108,7 @@ class TestCli(unittest.TestCase):
 			'alice.demo.bad.extra': 'Invalid'}
 		with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, environment), \
 			patch.object(project_commands, 'almasi', libraries), \
-			patch.object(project_commands.Project, '_ROOT', directory):
+			patch.dict(os.environ, {'HOME': directory}):
 			output = io.StringIO()
 			with redirect_stdout(output):
 				cli.Cli()._dispatch(['project', 'list'])
@@ -118,7 +118,7 @@ class TestCli(unittest.TestCase):
 
 			git.exists_remote.return_value = False
 			git.is_cloned.return_value = False
-			checkout = os.path.join(directory, 'alice', 'demo', 'alice.demo')
+			checkout = os.path.join(directory, 'almasi', 'projects', 'alice', 'demo', 'alice.demo')
 			git.clone.side_effect = lambda owner, name, path, **kwargs: os.makedirs(path)
 			git.get_remote.return_value = ('cloud', 'alice.demo')
 			with patch('os.chdir') as chdir, patch('os.execv') as execute:
@@ -135,7 +135,7 @@ class TestCli(unittest.TestCase):
 				('cloud', 'alice.demo.weather', 'alice.next.weather'),
 				('cloud', 'alice.demo.calendar', 'alice.next.calendar')
 			})
-			self.assertTrue(os.path.isdir(os.path.join(directory, 'alice', 'next', 'alice.next')))
+			self.assertTrue(os.path.isdir(os.path.join(directory, 'almasi', 'projects', 'alice', 'next', 'alice.next')))
 			git.set_remote.assert_called_once_with(checkout, 'cloud', 'alice.next')
 
 	# Reset is not part of the project lifecycle API.
