@@ -165,7 +165,7 @@ class TestCli(unittest.TestCase):
 
 				os.makedirs(secrets)
 				with open(path, 'w') as file:
-					file.write('ALMASI_CLOUD_OWNER=override-cloud\\nGH_WORDWIELD_CLOUD_TOKEN=test-token\\n')
+					file.write('ALMASI_CLOUD_OWNER=override-cloud\nGH_WORDWIELD_CLOUD_TOKEN=test-token\n')
 				os.chmod(path, 0o600)
 
 				cli.Cli()._dispatch(['project', 'start', 'alice.demo'])

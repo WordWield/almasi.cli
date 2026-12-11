@@ -18,10 +18,10 @@ import almasi
 
 class Project:
 
-	_ROOT         = '~/almasi/users'  # Root of user-owned workspaces.
-	_TEMPLATE     = 'almasi.project.template'  # Independent project repository source.
+	_ROOT         = '~/almasi/users'                                               # Root of user-owned workspaces.
+	_TEMPLATE     = 'almasi.project.template'                                      # Independent project repository source.
 	_NAME_PATTERN = r'([A-Za-z0-9_][A-Za-z0-9_-]*)\.([A-Za-z0-9_][A-Za-z0-9_-]*)'  # Full project identity.
-	_APP_PATTERN  = r'(?:\.([A-Za-z][A-Za-z0-9_]*))?'  # Optional app name suffix.
+	_APP_PATTERN  = r'(?:\.([A-Za-z][A-Za-z0-9_]*))?'                              # Optional app name suffix.
 
 	# ======================================================================
 	# PRIVATE METHODS
@@ -134,16 +134,24 @@ class Project:
 			pattern      = re.compile(re.escape(name) + self._APP_PATTERN)
 			repositories = {repo: target + repo[len(name):] for repo in remotes if pattern.fullmatch(repo)}
 
-			if not os.path.lexists(destination) and not any(repo.casefold() == target.casefold() or
-				repo.casefold().startswith(target.casefold() + '.') for repo in remotes):
+			is_available = not os.path.lexists(destination) and not any(
+				repo.casefold() == target.casefold() or repo.casefold().startswith(target.casefold() + '.')
+				for repo in remotes
+			)
+
+			if is_available:
 				if repositories or os.path.isdir(workspace):
 					checkouts = {}
 					for repo in os.listdir(workspace) if os.path.isdir(workspace) else ():
 						checkout = os.path.join(workspace, repo)
 						if pattern.fullmatch(repo) or git.is_cloned(checkout):
-							if (repo in repositories and os.path.realpath(checkout) == checkout
+							is_valid = (
+								repo in repositories and os.path.realpath(checkout) == checkout
 								and not os.path.lexists(os.path.join(workspace, repositories[repo]))
-								and git.get_remote(checkout) == (owner, repo)):
+								and git.get_remote(checkout) == (owner, repo)
+							)
+
+							if is_valid:
 								checkouts[repo] = checkout
 							else:
 								raise ValueError(f'Unexpected checkout: {checkout}')
