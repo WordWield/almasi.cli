@@ -65,36 +65,37 @@ class Project:
 		owner     = os.environ['ALMASI_CLOUD_OWNER']
 		token     = os.environ['GH_WORDWIELD_CLOUD_TOKEN']
 
-		if os.path.realpath(checkout) != checkout:
+		if os.path.realpath(checkout) == checkout:
+			if os.path.lexists(checkout):
+				if git.is_cloned(checkout) and git.get_remote(checkout) == (owner, name):
+					caller = almasi.a.Thread()
+					caller.start()
+					try:
+						caller.run(git.pull, checkout, token=token).get_result()
+					finally:
+						caller.stop()
+				else:
+					raise ValueError(f'Unexpected checkout: {checkout}')
+			else:
+				if not git.exists_remote(owner, name, token=token):
+					git.create_remote(owner, name, from_owner=os.environ['ALMASI_TEMPLATE_OWNER'],
+						from_name=self._TEMPLATE, token=token)
+
+				os.makedirs(workspace, exist_ok=True)
+				git.clone(owner, name, checkout, token=token)
+
+			os.chdir(checkout)
+			os.execv(sys.executable, [sys.executable, os.path.join(checkout, 'project.py'), name])
+		else:
 			raise ValueError(f'Symbolic link in project checkout: {checkout}')
 
-		if not git.exists_remote(owner, name, token=token):
-			git.create_remote(owner, name, from_owner=os.environ['ALMASI_TEMPLATE_OWNER'],
-				from_name=self._TEMPLATE, token=token)
-
-		if git.is_cloned(checkout):
-			if git.get_remote(checkout) == (owner, name):
-				caller = almasi.a.Thread()
-				caller.start()
-				try:
-					caller.run(git.pull, checkout, token=token).get_result()
-				finally:
-					caller.stop()
-			else:
-				raise ValueError(f'Unexpected checkout remote: {checkout}')
-		else:
-			os.makedirs(workspace, exist_ok=True)
-			git.clone(owner, name, checkout, token=token)
-
-		os.chdir(checkout)
-		os.execv(sys.executable, [sys.executable, os.path.join(checkout, 'project.py'), name])
 
 	# Display GitHub's project and app inventory without local acquisition.
 	# ----------------------------------------------------------------------
 	def list(self):
 		'List projects and their apps with GitHub descriptions.'
-		user = os.environ['ALMASI_USER']
-		git  = almasi.a.services.Git
+		user    = os.environ['ALMASI_USER']
+		git     = almasi.a.services.Git
 		remotes = git.list_remotes(os.environ['ALMASI_CLOUD_OWNER'], token=os.environ['GH_WORDWIELD_CLOUD_TOKEN'])
 		projects = {}
 
@@ -109,7 +110,8 @@ class Project:
 		for name, apps in sorted(projects.items()):
 			print(f'Project "{name}"')
 			for app, description in apps.items():
-				print(f'- {app} – {description or str()}')
+				description = description or ''
+				print(f'- {app} – {description}')
 			print()
 
 	# Permanently delete a stopped project through its owning service.
@@ -144,12 +146,14 @@ class Project:
 
 			if not os.path.lexists(destination) and not any(repo.casefold() == target.casefold() or
 				repo.casefold().startswith(target.casefold() + '.') for repo in remotes):
-				if repositories or os.path.isdir(workspace):
-					for repo, renamed in repositories.items():
-						checkout = os.path.join(workspace, repo)
-						if os.path.lexists(checkout):
-							if os.path.realpath(checkout) != checkout or not git.is_cloned(checkout) or git.get_remote(checkout) != (owner, repo):
-								raise ValueError(f'Unexpected checkout: {checkout}')
+				if (repositories or os.path.isdir(workspace)) and (os.path.isdir(workspace) or not os.path.lexists(workspace)):
+					if os.path.isdir(workspace):
+						for repo in os.listdir(workspace):
+							checkout = os.path.join(workspace, repo)
+							if repo in repositories or git.is_cloned(checkout) or re.fullmatch(re.escape(name) + rf'(?:\.{self._APP_PATTERN})?', repo):
+								if repo not in repositories or os.path.realpath(checkout) != checkout or not git.is_cloned(checkout) or git.get_remote(checkout) != (owner, repo) or os.path.lexists(os.path.join(workspace, repositories[repo])):
+									raise ValueError(f'Unexpected checkout: {checkout}')
+
 
 					for repo, renamed in repositories.items():
 						git.rename_remote(owner, repo, renamed, token=token)

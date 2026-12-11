@@ -1,0 +1,76 @@
+name: CLI Python tests
+
+on:
+  pull_request:
+    paths:
+      - '**/*.py'
+      - '**/*.js'
+      - '**/*.ts'
+      - '**/*.cjs'
+      - '**/*.mjs'
+  push:
+    branches: [main]
+    paths:
+      - '**/*.py'
+      - '**/*.js'
+      - '**/*.ts'
+      - '**/*.cjs'
+      - '**/*.mjs'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: 'almasi.cli:${{ github.event_name == ''pull_request'' && format(''#{0}'', github.event.pull_request.number) || github.ref_name }}:CLI tests (Python ${{ matrix.python-version }})'
+    runs-on: self-hosted
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.11', '3.13']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: cli
+      - uses: actions/checkout@v4
+        with:
+          repository: WordWield/almasi
+          ref: 42f45c8912ea48e07797378a94b159ad78a4bb11
+          path: loader
+      - name: Test the installed command entry and dispatch
+        shell: bash
+        env:
+          PYTHON_VERSION: ${{ matrix.python-version }}
+        run: |
+          work="$(mktemp -d "$RUNNER_TEMP/almasi-cli.XXXXXX")"
+          echo "ALMASI_TEST_WORK=$work" >> "$GITHUB_ENV"
+          trap 'rm -rf -- "$work"' EXIT
+          mkdir -p "$work/tmp" "$work/libraries/almasi.cli"
+          export TMPDIR="$work/tmp"
+          export ALMASI_PATH="$work/libraries"
+          "python$PYTHON_VERSION" -m venv "$work/venv"
+          export PATH="$work/venv/bin:$PATH"
+          python -m pip install ./loader
+          tar -C cli --exclude=.git -cf - . | tar -C "$ALMASI_PATH/almasi.cli" -xf -
+          almasi project --help
+          almasi library --help
+          almasi library test cli
+      - name: Verify isolated cleanup
+        if: always()
+        shell: bash
+        run: |
+          if [ -n "${ALMASI_TEST_WORK:-}" ]; then
+            case "$ALMASI_TEST_WORK" in
+              "$RUNNER_TEMP"/almasi-cli.*)
+                rm -rf -- "$ALMASI_TEST_WORK"
+                test ! -e "$ALMASI_TEST_WORK"
+                ;;
+              *) exit 1 ;;
+            esac
+          fi
