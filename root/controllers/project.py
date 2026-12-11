@@ -32,20 +32,20 @@ class Project:
 	def _get_name(self, name):
 		result = name if '.' in name else os.environ['ALMASI_USER'] + '.' + name
 
-		if re.fullmatch(self._NAME_PATTERN, result) is None:
+		if re.fullmatch(self._NAME_PATTERN, result) is not None:
+			return result
+		else:
 			raise ValueError('Expected a valid project name')
-
-		return result
 
 	# Resolve the project directory before any filesystem mutation.
 	# ----------------------------------------------------------------------
 	def _get_workspace(self, name):
 		result = os.path.join(os.path.realpath(os.path.expanduser(self._ROOT)), *name.split('.'))
 
-		if os.path.realpath(result) != result or (os.path.lexists(result) and not os.path.isdir(result)):
+		if os.path.realpath(result) == result and (os.path.isdir(result) or not os.path.lexists(result)):
+			return result
+		else:
 			raise ValueError(f'Unexpected project workspace: {result}')
-
-		return result
 
 	# Resolve the Git service and operation-scoped cloud credentials.
 	# ----------------------------------------------------------------------
@@ -63,9 +63,9 @@ class Project:
 		name: str  # Project name, optionally qualified by user.
 	):
 		'Create or start a named project.'
+		git, owner, token = self._get_git()
 		name     = self._get_name(name)
 		checkout = os.path.join(self._get_workspace(name), name)
-		git, owner, token = self._get_git()
 
 		if os.path.realpath(checkout) == checkout:
 			if os.path.lexists(checkout):
@@ -95,24 +95,20 @@ class Project:
 	def list(self):
 		'List projects and their apps with GitHub descriptions.'
 		git, owner, token = self._get_git()
+		user     = os.environ['ALMASI_USER']
 		pattern  = re.compile(self._NAME_PATTERN + self._APP_PATTERN)
 		projects = {}
 
 		for repo, description in sorted(git.list_remotes(owner, token=token).items()):
-			match = pattern.fullmatch(repo)
-			if match is not None:
-				user, name, app = match.groups()
-				if user == os.environ['ALMASI_USER']:
-					apps = projects.setdefault(name, {})
-					if app is not None:
-						apps[app] = description
+			if (match := pattern.fullmatch(repo)) and match[1] == user:
+				name, app = match.group(2, 3)
+				apps      = projects.setdefault(name, [])
+				if app is not None:
+					description = description or ''
+					apps.append(f'- {app} – {description}')
 
 		for name, apps in sorted(projects.items()):
-			print(f'Project "{name}"')
-			for app, description in apps.items():
-				description = description or ''
-				print(f'- {app} – {description}')
-			print()
+			print('\n'.join([f'Project "{name}"', *apps]), end='\n\n')
 
 	# Permanently delete a stopped project through its owning service.
 	# ----------------------------------------------------------------------
@@ -135,9 +131,9 @@ class Project:
 		target = self._get_name(name.split('.')[0] + '.' + new_name)
 
 		if target != name:
-			workspace   = self._get_workspace(name)
-			destination = self._get_workspace(target)
 			git, owner, token = self._get_git()
+			workspace    = self._get_workspace(name)
+			destination  = self._get_workspace(target)
 			remotes      = git.list_remotes(owner, token=token)
 			pattern      = re.compile(re.escape(name) + self._APP_PATTERN)
 			repositories = {repo: target + repo[len(name):] for repo in remotes if pattern.fullmatch(repo)}
@@ -149,7 +145,9 @@ class Project:
 					for repo in os.listdir(workspace) if os.path.isdir(workspace) else ():
 						checkout = os.path.join(workspace, repo)
 						if pattern.fullmatch(repo) or git.is_cloned(checkout):
-							if repo in repositories and os.path.realpath(checkout) == checkout and not os.path.lexists(os.path.join(workspace, repositories[repo])) and git.get_remote(checkout) == (owner, repo):
+							if (repo in repositories and os.path.realpath(checkout) == checkout
+								and not os.path.lexists(os.path.join(workspace, repositories[repo]))
+								and git.get_remote(checkout) == (owner, repo)):
 								checkouts[repo] = checkout
 							else:
 								raise ValueError(f'Unexpected checkout: {checkout}')
