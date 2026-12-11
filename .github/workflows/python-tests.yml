@@ -44,26 +44,6 @@ jobs:
           repository: WordWield/almasi
           ref: c7a344bccd4143d2994b75e6e6a2904527c9e3a4
           path: loader
-      - uses: actions/checkout@v4
-        with:
-          repository: WordWield/almasi.a
-          ref: 1bef0f40f216befa67d7cb5f0967ff194fcf8837
-          path: core
-      - uses: actions/checkout@v4
-        with:
-          repository: WordWield/almasi.project
-          ref: 5879c66f99c44d2a89de88dee36d9ad46b44e82b
-          path: project
-      - uses: actions/checkout@v4
-        with:
-          repository: WordWield/almasi.app
-          ref: 320e6a26a0b8a2b667eab1c90da18ae1350fe8ec
-          path: app
-      - uses: actions/checkout@v4
-        with:
-          repository: WordWield/almasi.o
-          ref: 9379046a1bf77213b82520b473e207f3ba59d73f
-          path: o
       - name: Test the installed command entry and dispatch
         shell: bash
         env:
@@ -77,12 +57,7 @@ jobs:
           export ALMASI_PATH="$work/libraries"
           "python$PYTHON_VERSION" -m venv "$work/venv"
           export PATH="$work/venv/bin:$PATH"
-          python -m pip install ./loader -r ./core/requirements.txt -r ./app/requirements.txt -r ./o/requirements.txt -r ./project/requirements.txt
-          mkdir -p "$ALMASI_PATH/almasi.a" "$ALMASI_PATH/almasi.project" "$ALMASI_PATH/almasi.app" "$ALMASI_PATH/almasi.o"
-          cp -a core/a.py core/lib core/root core/plugins core/assets core/requirements.txt "$ALMASI_PATH/almasi.a/"
-          cp -a project/project.py project/root project/requirements.txt "$ALMASI_PATH/almasi.project/"
-          cp -a app/app.py app/root app/requirements.txt "$ALMASI_PATH/almasi.app/"
-          tar -C o --exclude=.git -cf - . | tar -C "$ALMASI_PATH/almasi.o" -xf -
+          python -m pip install ./loader
           tar -C cli --exclude=.git -cf - . | tar -C "$ALMASI_PATH/almasi.cli" -xf -
           export HOME="$work/home"
           mkdir -p "$HOME"

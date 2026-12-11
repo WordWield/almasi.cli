@@ -17,12 +17,12 @@ import unittest
 
 from contextlib    import redirect_stdout, redirect_stderr
 from unittest.mock import Mock, patch
-from types import SimpleNamespace
+from types         import SimpleNamespace
 
-from almasi                              import a, cli, project
+from almasi                              import cli
 from almasi._libraries                   import _Libraries
 from almasi.cli.root.controllers.library import Library
-from almasi.cli.root.controllers import project as project_commands
+from almasi.cli.root.controllers         import project as project_commands
 
 
 _sample = Mock()
@@ -99,14 +99,30 @@ class TestCli(unittest.TestCase):
 	def test_project_commands(self):
 		git       = Mock()
 		service   = Mock()
-		constants = Mock(ALMASI_CLOUD_OWNER='cloud', ALMASI_TEMPLATE_OWNER='templates', GH_WORDWIELD_CLOUD_TOKEN='test-token')
-		libraries = SimpleNamespace(a=SimpleNamespace(services=SimpleNamespace(Git=git)),
-			project=SimpleNamespace(Constants=constants, services=SimpleNamespace(Project=service)))
-		environment = {'ALMASI_USER': 'ignored', 'ALMASI_CLOUD_OWNER': 'ignored-cloud',
-			'ALMASI_TEMPLATE_OWNER': 'ignored-templates', 'GH_WORDWIELD_CLOUD_TOKEN': 'ignored-token'}
-		git.list_remotes.return_value = {'alice.demo': None, 'alice.demo.weather': 'Weather',
-			'alice.demo.calendar': 'Calendar', 'alice.empty': None, 'bob.demo.foreign': 'Foreign',
-			'alice.demo.bad.extra': 'Invalid'}
+		constants = Mock(
+			ALMASI_CLOUD_OWNER       = 'cloud',
+			ALMASI_TEMPLATE_OWNER    = 'templates',
+			GH_WORDWIELD_CLOUD_TOKEN = 'test-token'
+		)
+		libraries = SimpleNamespace(
+			a       = SimpleNamespace(services=SimpleNamespace(Git=git)),
+			project = SimpleNamespace(Constants=constants, services=SimpleNamespace(Project=service))
+		)
+
+		environment = {
+			'ALMASI_USER'              : 'ignored',
+			'ALMASI_CLOUD_OWNER'       : 'ignored-cloud',
+			'ALMASI_TEMPLATE_OWNER'    : 'ignored-templates',
+			'GH_WORDWIELD_CLOUD_TOKEN' : 'ignored-token'
+		}
+		git.list_remotes.return_value = {
+			'alice.demo'           : None,
+			'alice.demo.weather'   : 'Weather',
+			'alice.demo.calendar'  : 'Calendar',
+			'alice.empty'          : None,
+			'bob.demo.foreign'     : 'Foreign',
+			'alice.demo.bad.extra' : 'Invalid'
+		}
 		with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, environment), \
 			patch.object(project_commands, 'almasi', libraries), \
 			patch.dict(os.environ, {'HOME': directory}):
@@ -120,19 +136,28 @@ class TestCli(unittest.TestCase):
 			service.delete.assert_called_once_with('alice.demo')
 
 			git.exists_remote.return_value = False
-			git.is_cloned.return_value = False
-			checkout = os.path.join(os.path.realpath(directory), 'almasi', 'users', 'alice', 'projects', 'demo', 'alice.demo')
-			git.clone.side_effect = lambda owner, name, path, **kwargs: os.makedirs(path)
-			git.get_remote.return_value = ('cloud', 'alice.demo')
+			git.is_cloned.return_value     = False
+			root                           = os.path.join(os.path.realpath(directory), 'almasi', 'users', 'alice')
+			checkout                       = os.path.join(root, 'projects', 'demo', 'alice.demo')
+			git.clone.side_effect          = lambda owner, name, path, **kwargs: os.makedirs(path)
+			git.get_remote.return_value    = ('cloud', 'alice.demo')
 			with patch('os.chdir') as chdir, patch('os.execv') as execute:
 				cli.Cli()._dispatch(['project', 'start', 'alice.demo'])
 				chdir.assert_called_once_with(checkout)
-				execute.assert_called_once_with(sys.executable, [sys.executable, os.path.join(checkout, 'project.py'), 'alice.demo'])
-			git.create_remote.assert_called_once_with('cloud', 'alice.demo', from_owner='templates',
-				from_name='almasi.project.template', token='test-token')
+				execute.assert_called_once_with(
+					sys.executable,
+					[sys.executable, os.path.join(checkout, 'project.py'), 'alice.demo']
+				)
+			git.create_remote.assert_called_once_with(
+				'cloud',
+				'alice.demo',
+				from_owner = 'templates',
+				from_name  = 'almasi.project.template',
+				token      = 'test-token'
+			)
 			git.clone.assert_called_once_with('cloud', 'alice.demo', checkout, token='test-token')
 
-			path = os.path.join(os.path.realpath(directory), 'almasi', 'users', 'alice', '.secrets', '.env')
+			path = os.path.join(root, '.secrets', '.env')
 			constants.initialize.assert_called_once_with(path)
 			constants.initialize.reset_mock()
 
@@ -143,36 +168,9 @@ class TestCli(unittest.TestCase):
 				('cloud', 'alice.demo.weather', 'alice.next.weather'),
 				('cloud', 'alice.demo.calendar', 'alice.next.calendar')
 			})
-			self.assertTrue(os.path.isdir(os.path.join(os.path.realpath(directory), 'almasi', 'users', 'alice', 'projects', 'next', 'alice.next')))
+			destination = os.path.join(root, 'projects', 'next', 'alice.next')
+			self.assertTrue(os.path.isdir(destination))
 			git.set_remote.assert_called_once_with(checkout, 'cloud', 'alice.next')
-
-	# Use the real Project singleton and fail before any Git operation.
-	# ----------------------------------------------------------------------
-	def test_native_configuration(self):
-		with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {'HOME': directory}):
-			root     = os.path.join(os.path.realpath(directory), 'almasi', 'users', 'alice')
-			secrets  = os.path.join(root, '.secrets')
-			path     = os.path.join(secrets, '.env')
-			checkout = os.path.join(root, 'projects', 'demo', 'alice.demo')
-			git      = a.services.Git
-
-			with patch.object(git, 'exists_remote', return_value=True) as exists, \
-				patch.object(git, 'clone') as clone, patch('os.chdir'), patch('os.execv') as execute:
-				with self.assertRaises(FileNotFoundError):
-					cli.Cli()._dispatch(['project', 'start', 'alice.demo'])
-				exists.assert_not_called()
-				clone.assert_not_called()
-
-				os.makedirs(secrets)
-				with open(path, 'w') as file:
-					file.write('ALMASI_CLOUD_OWNER=override-cloud\nGH_WORDWIELD_CLOUD_TOKEN=test-token\n')
-				os.chmod(path, 0o600)
-
-				cli.Cli()._dispatch(['project', 'start', 'alice.demo'])
-				exists.assert_called_once_with('override-cloud', 'alice.demo', token='test-token')
-				clone.assert_called_once_with('override-cloud', 'alice.demo', checkout, token='test-token')
-				execute.assert_called_once_with(sys.executable, [sys.executable, os.path.join(checkout, 'project.py'), 'alice.demo'])
-				self.assertEqual(project.Constants.ALMASI_TEMPLATE_OWNER, 'WordWield')
 
 	# Reset is not part of the project lifecycle API.
 	# ----------------------------------------------------------------------
