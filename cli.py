@@ -56,7 +56,12 @@ class Cli:
 					if parameter.annotation == list[str]:
 						command.add_argument(parameter.name, nargs=argparse.REMAINDER)
 					else:
-						command.add_argument(parameter.name, type=parameter.annotation)
+						options = {'type': parameter.annotation}
+
+						if parameter.default is not inspect.Parameter.empty:
+							options.update(nargs='?', default=parameter.default)
+
+						command.add_argument(parameter.name, **options)
 
 	# Bind the selected controller method without interpreting its arguments.
 	# ----------------------------------------------------------------------
