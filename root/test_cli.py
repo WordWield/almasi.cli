@@ -43,16 +43,20 @@ class TestCli(unittest.TestCase):
 	# Bind names and preserve downstream flags and argument boundaries.
 	# ----------------------------------------------------------------------
 	def test_run(self):
-		with patch.object(_Libraries, 'run') as run:
+		with patch.object(_Libraries, 'run') as run, redirect_stdout(io.StringIO()) as output:
 			cli.Cli()._dispatch(['library', 'run', 'hub', 'demo', 'Word Wield', '--flag'])
 			run.assert_called_once_with('hub', ['demo', 'Word Wield', '--flag'])
+
+		assert output.getvalue().splitlines() == ['Running library: hub']
 
 	# Test execution must use the library's existing test entry.
 	# ----------------------------------------------------------------------
 	def test_test(self):
-		with patch.object(_Libraries, 'run') as run:
+		with patch.object(_Libraries, 'run') as run, redirect_stdout(io.StringIO()) as output:
 			cli.Cli()._dispatch(['library', 'test', 'o'])
 			run.assert_called_once_with('o', [], entry='root/test.py', cwd=_Libraries.get_path('o'))
+
+		assert output.getvalue().splitlines() == ['Testing library: o']
 
 	# New public methods automatically become commands with named binding.
 	# ----------------------------------------------------------------------
