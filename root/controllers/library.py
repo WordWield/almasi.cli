@@ -24,12 +24,16 @@ class Library:
 	# ----------------------------------------------------------------------
 	def run(self, library: str, arguments: list[str]):
 		'Run a library and forward its remaining arguments unchanged.'
+
+		print(f'Running library: {library}', flush=True)
 		_Libraries.run(library, arguments)
 
 	# Execute the standard test entry from the acquired library checkout.
 	# ----------------------------------------------------------------------
 	def test(self, library: str, arguments: list[str]):
 		'Run a library test suite and forward its remaining arguments unchanged.'
+
+		print(f'Testing library: {library}', flush=True)
 		_Libraries.run(
 			library,
 			arguments,
