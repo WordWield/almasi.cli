@@ -31,6 +31,8 @@ The project controller requires explicit full project identities:
 almasi project start <user.project>
 almasi project delete <user.project>
 almasi project rename <user.project> <user.new_project>
+almasi project copy <user.project> <user.new_project>
+almasi project copy <user.project.petal> <user.other_project.new_petal>
 ```
 
 The selected user's private UTF-8 file
@@ -44,6 +46,13 @@ if absent and executes its entry. Workspaces live under
 migrated automatically. Ctrl+C stops the foreground project. Use the
 filesystem to list local projects. Delete delegates to Project.delete.
 Rename preserves repository history and moves the local workspace.
+Copy delegates to Project.copy, creates independent private remote repositories
+from the published source, and preserves descriptions. A full project copy
+includes every valid petal repository. A petal copy requires an existing
+destination project. Both identities must belong to the same user and have
+the same kind. No ontology, local changes, old Git history or process state
+is copied. Copy never launches or stops a project or petal. A destination
+collision is rejected; remote failures may leave a partially created family.
 Stop all project and app processes before delete or rename. These operations
 are not atomic across repositories; failures propagate. There is no reset.
 
