@@ -15,7 +15,8 @@ Controller modules live under `root/controllers/`. A module's snake_case
 filename defines its controller name; it contains a corresponding PascalCase
 class with a parameterless constructor. Python package discovery finds these
 modules automatically. Public bound methods define commands, method docstrings
-supply help, scalar annotations define positional argument types, and a final
+supply help, scalar annotations define positional argument types, scalar
+parameters with defaults are optional positional arguments, and a final
 `list[str]` parameter receives remaining arguments unchanged. Private methods
 are not exposed.
 
@@ -28,7 +29,7 @@ on successful execution.
 The project controller requires explicit full project identities:
 
 ```sh
-almasi project start <user.project>
+almasi project start <user.project> [port]
 almasi project delete <user.project>
 almasi project rename <user.project> <user.new_project>
 almasi project copy <user.project> <user.new_project>
@@ -41,7 +42,9 @@ The selected user's private UTF-8 file
 default repository owners `wordwield-cloud` and `WordWield`, overridable
 in .env. Ambient environment variables do not select the user or owners.
 Start acquires the concrete project repository from almasi.project.template
-if absent and executes its entry. Workspaces live under
+if absent and executes its entry. Omit the port or pass 0 to select a free
+port automatically; specify an integer from 1 to 65535 to select a fixed
+TCP port (for example, `almasi project start alexander.demo 56574`). Workspaces live under
 `~/almasi/users/<user>/projects/<project>/`. The former workspace is not
 migrated automatically. Ctrl+C stops the foreground project. Use the
 filesystem to list local projects. Delete delegates to Project.delete.

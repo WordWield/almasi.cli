@@ -94,6 +94,14 @@ class TestCli(unittest.TestCase):
 		self.assertEqual(error.exception.code, 0)
 		self.assertIn('{copy,delete,rename,start}', output.getvalue())
 
+		output = io.StringIO()
+
+		with redirect_stdout(output), self.assertRaises(SystemExit) as error:
+			cli.Cli()._dispatch(['project', 'start', '--help'])
+
+		assert error.exception.code == 0
+		assert 'name [port]' in output.getvalue()
+
 	# Delegate all project ownership operations and preserve the exec boundary.
 	# ----------------------------------------------------------------------
 	def test_project_commands(self):
@@ -116,6 +124,30 @@ class TestCli(unittest.TestCase):
 					sys.executable,
 					[sys.executable, os.path.join(checkout, 'project.py'), 'alice.demo']
 				)
+
+				for port in (0, 56574):
+					service.prepare.reset_mock()
+					chdir.reset_mock()
+					execute.reset_mock()
+					cli.Cli()._dispatch(['project', 'start', 'alice.demo', str(port)])
+					service.prepare.assert_awaited_once_with('alice.demo')
+					chdir.assert_called_once_with(checkout)
+					execute.assert_called_once_with(
+						sys.executable,
+						[sys.executable, os.path.join(checkout, 'project.py'), 'alice.demo', str(port)]
+					)
+
+				service.prepare.reset_mock()
+				chdir.reset_mock()
+				execute.reset_mock()
+
+				with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
+					cli.Cli()._dispatch(['project', 'start', 'alice.demo', 'invalid'])
+
+				assert error.exception.code == 2
+				service.prepare.assert_not_awaited()
+				chdir.assert_not_called()
+				execute.assert_not_called()
 
 				cli.Cli()._dispatch(['project', 'rename', 'alice.demo', 'alice.next'])
 				service.rename.assert_awaited_once_with('alice.demo', 'alice.next')
@@ -142,7 +174,7 @@ class TestCli(unittest.TestCase):
 				with self.assertRaises(ValueError):
 					cli.Cli()._dispatch(['project', 'start', 'demo'])
 
-				self.assertEqual(service.prepare.await_count, 2)
+				self.assertEqual(service.prepare.await_count, 1)
 				chdir.assert_not_called()
 				execute.assert_not_called()
 

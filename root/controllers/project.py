@@ -28,17 +28,20 @@ class Project:
 	# ----------------------------------------------------------------------
 	def start(
 		self,
-		name : str  # Full user.project name.
+		name : str,        # Full user.project name.
+		port : int = None  # Optional listener port.
 	):
-		'Create or start a named project.'
+		'''Create or start a named project. Omit port or use 0 to select a free
+		port automatically; otherwise specify a TCP port from 1 to 65535.'''
 
-		checkout = asyncio.run(almasi.project.services.Project.prepare(name))
+		checkout  = asyncio.run(almasi.project.services.Project.prepare(name))
+		arguments = [sys.executable, os.path.join(checkout, self._ENTRY), name]
+
+		if port is not None:
+			arguments.append(str(port))
 
 		os.chdir(checkout)
-		os.execv(
-			sys.executable,
-			[sys.executable, os.path.join(checkout, self._ENTRY), name]
-		)
+		os.execv(sys.executable, arguments)
 
 	# Permanently delete a stopped project through its owning service.
 	# ----------------------------------------------------------------------
