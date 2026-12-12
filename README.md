@@ -29,7 +29,7 @@ on successful execution.
 The project controller requires explicit full project identities:
 
 ```sh
-almasi project start <user.project> [port]
+almasi project start <user.project> [url]
 almasi project delete <user.project>
 almasi project rename <user.project> <user.new_project>
 almasi project copy <user.project> <user.new_project>
@@ -42,9 +42,12 @@ The selected user's private UTF-8 file
 default repository owners `wordwield-cloud` and `WordWield`, overridable
 in .env. Ambient environment variables do not select the user or owners.
 Start acquires the concrete project repository from almasi.project.template
-if absent and executes its entry. Omit the port or pass 0 to select a free
-port automatically; specify an integer from 1 to 65535 to select a fixed
-TCP port (for example, `almasi project start alexander.demo 56574`). Workspaces live under
+if absent and executes its entry. Omit the URL to use a configured tunnel.
+Use `http://localhost` for a free local port, `http://localhost:56574` for
+a fixed local port, or the external HTTP(S) origin for a hosted Project.
+Project validates and publishes the URL; the CLI forwards it unchanged.
+Existing concrete entry scripts must adopt the updated template to accept URLs.
+Workspaces live under
 `~/almasi/users/<user>/projects/<project>/`. The former workspace is not
 migrated automatically. Ctrl+C stops the foreground project. Use the
 filesystem to list local projects. Delete delegates to Project.delete.
