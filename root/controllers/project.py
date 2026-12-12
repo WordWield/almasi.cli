@@ -29,16 +29,16 @@ class Project:
 	def start(
 		self,
 		name : str,        # Full user.project name.
-		port : int = None  # Optional listener port.
+		url  : str = None  # Optional external HTTP(S) origin.
 	):
-		'''Create or start a named project. Omit port or use 0 to select a free
-		port automatically; otherwise specify a TCP port from 1 to 65535.'''
+		'''Create or start a named project. Supply its HTTP(S) URL, or omit
+		it to publish through the configured tunnel.'''
 
 		checkout  = asyncio.run(almasi.project.services.Project.prepare(name))
 		arguments = [sys.executable, os.path.join(checkout, self._ENTRY), name]
 
-		if port is not None:
-			arguments.append(str(port))
+		if url is not None:
+			arguments.append(url)
 
 		os.chdir(checkout)
 		os.execv(sys.executable, arguments)

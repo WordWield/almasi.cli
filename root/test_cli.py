@@ -100,7 +100,7 @@ class TestCli(unittest.TestCase):
 			cli.Cli()._dispatch(['project', 'start', '--help'])
 
 		assert error.exception.code == 0
-		assert 'name [port]' in output.getvalue()
+		assert 'name [url]' in output.getvalue()
 
 	# Delegate all project ownership operations and preserve the exec boundary.
 	# ----------------------------------------------------------------------
@@ -125,29 +125,21 @@ class TestCli(unittest.TestCase):
 					[sys.executable, os.path.join(checkout, 'project.py'), 'alice.demo']
 				)
 
-				for port in (0, 56574):
+				for url in ('http://localhost', 'http://localhost:56574', 'https://example.com'):
 					service.prepare.reset_mock()
 					chdir.reset_mock()
 					execute.reset_mock()
-					cli.Cli()._dispatch(['project', 'start', 'alice.demo', str(port)])
+					cli.Cli()._dispatch(['project', 'start', 'alice.demo', url])
 					service.prepare.assert_awaited_once_with('alice.demo')
 					chdir.assert_called_once_with(checkout)
 					execute.assert_called_once_with(
 						sys.executable,
-						[sys.executable, os.path.join(checkout, 'project.py'), 'alice.demo', str(port)]
+						[sys.executable, os.path.join(checkout, 'project.py'), 'alice.demo', url]
 					)
 
 				service.prepare.reset_mock()
 				chdir.reset_mock()
 				execute.reset_mock()
-
-				with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
-					cli.Cli()._dispatch(['project', 'start', 'alice.demo', 'invalid'])
-
-				assert error.exception.code == 2
-				service.prepare.assert_not_awaited()
-				chdir.assert_not_called()
-				execute.assert_not_called()
 
 				cli.Cli()._dispatch(['project', 'rename', 'alice.demo', 'alice.next'])
 				service.rename.assert_awaited_once_with('alice.demo', 'alice.next')
