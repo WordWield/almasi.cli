@@ -16,7 +16,7 @@ import tempfile
 import unittest
 
 from contextlib    import redirect_stdout, redirect_stderr
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 from types         import SimpleNamespace
 
 from almasi                              import cli
@@ -97,17 +97,12 @@ class TestCli(unittest.TestCase):
 	# Delegate all project ownership operations and preserve the exec boundary.
 	# ----------------------------------------------------------------------
 	def test_project_commands(self):
-		service = Mock()
-		caller  = Mock()
-
-		libraries = SimpleNamespace(
-			a       = SimpleNamespace(Thread=Mock(return_value=caller)),
-			project = SimpleNamespace(services=SimpleNamespace(Project=service))
-		)
+		service = SimpleNamespace(prepare=AsyncMock(), rename=AsyncMock(), delete=AsyncMock())
+		libraries = SimpleNamespace(project=SimpleNamespace(services=SimpleNamespace(Project=service)))
 
 		with tempfile.TemporaryDirectory() as directory:
 			checkout = os.path.join(directory, 'alice.demo')
-			caller.run.return_value.get_result.return_value = checkout
+			service.prepare.return_value = checkout
 
 			with (
 				patch.object(project_commands, 'almasi', libraries),
@@ -115,9 +110,7 @@ class TestCli(unittest.TestCase):
 				patch('os.execv') as execute
 			):
 				cli.Cli()._dispatch(['project', 'start', 'alice.demo'])
-				caller.start.assert_called_once_with()
-				caller.run.assert_called_once_with(service.prepare, 'alice.demo')
-				caller.stop.assert_called_once_with()
+				service.prepare.assert_awaited_once_with('alice.demo')
 				chdir.assert_called_once_with(checkout)
 				execute.assert_called_once_with(
 					sys.executable,
@@ -125,19 +118,19 @@ class TestCli(unittest.TestCase):
 				)
 
 				cli.Cli()._dispatch(['project', 'rename', 'alice.demo', 'alice.next'])
-				service.rename.assert_called_once_with('alice.demo', 'alice.next')
+				service.rename.assert_awaited_once_with('alice.demo', 'alice.next')
 
 				cli.Cli()._dispatch(['project', 'delete', 'alice.demo'])
-				service.delete.assert_called_once_with('alice.demo')
+				service.delete.assert_awaited_once_with('alice.demo')
 
-				caller.run.return_value.get_result.side_effect = ValueError('Invalid name')
+				service.prepare.side_effect = ValueError('Invalid name')
 				execute.reset_mock()
 				chdir.reset_mock()
 
 				with self.assertRaises(ValueError):
 					cli.Cli()._dispatch(['project', 'start', 'demo'])
 
-				self.assertEqual(caller.stop.call_count, 2)
+				self.assertEqual(service.prepare.await_count, 2)
 				chdir.assert_not_called()
 				execute.assert_not_called()
 

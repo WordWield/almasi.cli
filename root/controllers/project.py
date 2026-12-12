@@ -9,6 +9,7 @@
 # Delegates: Workspace, configuration and repository operations to Project.
 # ==============================================================================
 
+import asyncio
 import os
 import sys
 
@@ -31,14 +32,7 @@ class Project:
 	):
 		'Create or start a named project.'
 
-		service = almasi.project.services.Project
-		caller  = almasi.a.Thread()
-		caller.start()
-
-		try:
-			checkout = caller.run(service.prepare, name).get_result()
-		finally:
-			caller.stop()
+		checkout = asyncio.run(almasi.project.services.Project.prepare(name))
 
 		os.chdir(checkout)
 		os.execv(
@@ -54,7 +48,7 @@ class Project:
 	):
 		'Permanently delete a project. Stop all its processes first.'
 
-		almasi.project.services.Project.delete(name)
+		asyncio.run(almasi.project.services.Project.delete(name))
 
 	# Rename a stopped project through its owning service.
 	# ----------------------------------------------------------------------
@@ -65,4 +59,4 @@ class Project:
 	):
 		'Rename a project. Stop all its processes first.'
 
-		almasi.project.services.Project.rename(name, new_name)
+		asyncio.run(almasi.project.services.Project.rename(name, new_name))
