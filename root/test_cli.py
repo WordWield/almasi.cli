@@ -92,12 +92,12 @@ class TestCli(unittest.TestCase):
 			cli.Cli()._dispatch(['project', '--help'])
 
 		self.assertEqual(error.exception.code, 0)
-		self.assertIn('{delete,rename,start}', output.getvalue())
+		self.assertIn('{copy,delete,rename,start}', output.getvalue())
 
 	# Delegate all project ownership operations and preserve the exec boundary.
 	# ----------------------------------------------------------------------
 	def test_project_commands(self):
-		service = SimpleNamespace(prepare=AsyncMock(), rename=AsyncMock(), delete=AsyncMock())
+		service = SimpleNamespace(prepare=AsyncMock(), rename=AsyncMock(), delete=AsyncMock(), copy=AsyncMock())
 		libraries = SimpleNamespace(project=SimpleNamespace(services=SimpleNamespace(Project=service)))
 
 		with tempfile.TemporaryDirectory() as directory:
@@ -119,6 +119,18 @@ class TestCli(unittest.TestCase):
 
 				cli.Cli()._dispatch(['project', 'rename', 'alice.demo', 'alice.next'])
 				service.rename.assert_awaited_once_with('alice.demo', 'alice.next')
+
+				chdir.reset_mock()
+				execute.reset_mock()
+				for name, new_name in (('alice.demo', 'alice.rose'), ('alice.demo.weather', 'alice.rose.forecast')):
+					cli.Cli()._dispatch(['project', 'copy', name, new_name])
+
+				assert [call.args for call in service.copy.await_args_list] == [
+					('alice.demo', 'alice.rose'),
+					('alice.demo.weather', 'alice.rose.forecast')
+				]
+				chdir.assert_not_called()
+				execute.assert_not_called()
 
 				cli.Cli()._dispatch(['project', 'delete', 'alice.demo'])
 				service.delete.assert_awaited_once_with('alice.demo')
