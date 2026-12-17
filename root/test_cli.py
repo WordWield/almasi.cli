@@ -9,10 +9,8 @@
 # Delegates: Actual library acquisition and execution to loader tests.
 # ==============================================================================
 
+import asyncio
 import io
-import os
-import sys
-import tempfile
 import unittest
 
 from contextlib    import redirect_stdout, redirect_stderr
@@ -21,8 +19,9 @@ from types         import SimpleNamespace
 
 from almasi                              import cli
 from almasi._libraries                   import _Libraries
-from almasi.cli.root.controllers.library import Library
-from almasi.cli.root.controllers         import project as project_commands
+from almasi.cli.root.commands.library import Library
+from almasi.cli.root.commands         import project as project_commands
+from almasi.cli.root.commands         import platform as platform_commands
 
 
 _sample = Mock()
@@ -85,7 +84,66 @@ class TestCli(unittest.TestCase):
 			cli.Cli()._dispatch(['--help'])
 
 		self.assertEqual(error.exception.code, 0)
-		self.assertIn('{library,project}', output.getvalue())
+		self.assertIn('{library,platform,project}', output.getvalue())
+
+	# Both startup commands share canonical application activation and lifetime.
+	# ----------------------------------------------------------------------
+	def test_start(self):
+		for name, arguments, expected in (
+			('project', ['alice.demo', 'http://localhost', '127.0.0.1', '8080'],
+				{'name': 'alice.demo', 'url': 'http://localhost', 'host': '127.0.0.1', 'port': 8080}),
+			('platform', [], {})
+		):
+			worker = Mock()
+			worker.run.side_effect = (Mock(), Mock())
+			application = Mock()
+			library = Mock()
+			library.extend.return_value = application
+			core = Mock()
+			core.Thread.return_value = worker
+			core.Future.return_value.get_result.side_effect = KeyboardInterrupt
+			libraries = SimpleNamespace(a=core, **{name: library})
+			with (
+				patch.object(cli, 'almasi', libraries),
+				patch('signal.signal'),
+				redirect_stdout(io.StringIO()) as output
+			):
+				cli.Cli()._dispatch([name, 'start', *arguments])
+			library.extend.assert_called_once_with('cli')
+			worker.start.assert_called_once()
+			assert worker.run.call_args_list[0].kwargs == expected
+			assert worker.run.call_args_list[1].args == (application.stop,)
+			worker.stop.assert_called_once()
+			assert output.getvalue().splitlines() == ['ALMASI_PROJECT_READY']
+
+		with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
+			cli.Cli()._dispatch(['platform', 'start', 'alice.demo'])
+
+		assert error.exception.code == 2
+
+	# Delegate the explicit listener configuration and image preparation to their owners.
+	# ----------------------------------------------------------------------
+	def test_start_commands(self):
+		project = SimpleNamespace(start=AsyncMock())
+		constants = SimpleNamespace(PROJECT_NAME='platform', RUNTIME_IMAGE='almasi-project:local')
+		service = SimpleNamespace(rebuild_image=AsyncMock())
+		platform = SimpleNamespace(Constants=constants, services=SimpleNamespace(Platform=service), start=AsyncMock())
+		core = SimpleNamespace(run_in_thread=AsyncMock())
+		libraries = SimpleNamespace(project=project, platform=platform, a=core)
+
+		with patch.object(project_commands, 'almasi', libraries):
+			asyncio.run(project_commands.Project().start('alice.demo', 'http://localhost', '0.0.0.0', 80))
+			project.start.assert_awaited_once_with('alice.demo', 'http://localhost', '0.0.0.0', 80)
+
+		with patch.object(platform_commands, 'almasi', libraries):
+			core.run_in_thread.return_value = b'image'
+			asyncio.run(platform_commands.Platform().start())
+			service.rebuild_image.assert_not_awaited()
+			platform.start.assert_awaited_once_with('platform')
+			core.run_in_thread.return_value = b''
+			asyncio.run(platform_commands.Platform().start())
+			service.rebuild_image.assert_awaited_once()
+			assert platform.start.await_count == 2
 
 	# Discover project operations without invoking any lifecycle mechanism.
 	# ----------------------------------------------------------------------
@@ -104,75 +162,24 @@ class TestCli(unittest.TestCase):
 			cli.Cli()._dispatch(['project', 'start', '--help'])
 
 		assert error.exception.code == 0
-		assert 'name [url]' in output.getvalue()
+		assert 'name [url] [host] [port]' in output.getvalue()
 
-	# Delegate all project ownership operations and preserve the exec boundary.
+	# Preserve existing non-start command delegation.
 	# ----------------------------------------------------------------------
 	def test_project_commands(self):
-		service = SimpleNamespace(prepare=AsyncMock(), rename=AsyncMock(), delete=AsyncMock(), copy=AsyncMock())
+		service = SimpleNamespace(rename=AsyncMock(), delete=AsyncMock(), copy=AsyncMock())
 		libraries = SimpleNamespace(project=SimpleNamespace(services=SimpleNamespace(Project=service)))
 
-		with tempfile.TemporaryDirectory() as directory:
-			checkout = os.path.join(directory, 'alice.demo')
-			service.prepare.return_value = checkout
-
-			with (
-				patch.object(project_commands, 'almasi', libraries),
-				patch('os.chdir') as chdir,
-				patch('os.execv') as execute
-			):
-				cli.Cli()._dispatch(['project', 'start', 'alice.demo'])
-				service.prepare.assert_awaited_once_with('alice.demo')
-				chdir.assert_called_once_with(checkout)
-				execute.assert_called_once_with(
-					sys.executable,
-					[sys.executable, os.path.join(checkout, 'project.py'), 'alice.demo']
-				)
-
-				for url in ('http://localhost', 'http://localhost:56574', 'https://example.com'):
-					service.prepare.reset_mock()
-					chdir.reset_mock()
-					execute.reset_mock()
-					cli.Cli()._dispatch(['project', 'start', 'alice.demo', url])
-					service.prepare.assert_awaited_once_with('alice.demo')
-					chdir.assert_called_once_with(checkout)
-					execute.assert_called_once_with(
-						sys.executable,
-						[sys.executable, os.path.join(checkout, 'project.py'), 'alice.demo', url]
-					)
-
-				service.prepare.reset_mock()
-				chdir.reset_mock()
-				execute.reset_mock()
-
-				cli.Cli()._dispatch(['project', 'rename', 'alice.demo', 'alice.next'])
-				service.rename.assert_awaited_once_with('alice.demo', 'alice.next')
-
-				chdir.reset_mock()
-				execute.reset_mock()
-				for name, new_name in (('alice.demo', 'alice.rose'), ('alice.demo.weather', 'alice.rose.forecast')):
-					cli.Cli()._dispatch(['project', 'copy', name, new_name])
-
-				assert [call.args for call in service.copy.await_args_list] == [
-					('alice.demo', 'alice.rose'),
-					('alice.demo.weather', 'alice.rose.forecast')
-				]
-				chdir.assert_not_called()
-				execute.assert_not_called()
-
-				cli.Cli()._dispatch(['project', 'delete', 'alice.demo'])
-				service.delete.assert_awaited_once_with('alice.demo')
-
-				service.prepare.side_effect = ValueError('Invalid name')
-				execute.reset_mock()
-				chdir.reset_mock()
-
-				with self.assertRaises(ValueError):
-					cli.Cli()._dispatch(['project', 'start', 'demo'])
-
-				self.assertEqual(service.prepare.await_count, 1)
-				chdir.assert_not_called()
-				execute.assert_not_called()
+		with patch.object(project_commands, 'almasi', libraries):
+			cli.Cli()._dispatch(['project', 'rename', 'alice.demo', 'alice.next'])
+			service.rename.assert_awaited_once_with('alice.demo', 'alice.next')
+			for name, new_name in (('alice.demo', 'alice.rose'), ('alice.demo.weather', 'alice.rose.forecast')):
+				cli.Cli()._dispatch(['project', 'copy', name, new_name])
+			assert [call.args for call in service.copy.await_args_list] == [
+				('alice.demo', 'alice.rose'), ('alice.demo.weather', 'alice.rose.forecast')
+			]
+			cli.Cli()._dispatch(['project', 'delete', 'alice.demo'])
+			service.delete.assert_awaited_once_with('alice.demo')
 
 	# Reset is not part of the project lifecycle API.
 	# ----------------------------------------------------------------------

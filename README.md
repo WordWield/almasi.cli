@@ -6,12 +6,13 @@ The loader acquires and updates this library before executing its entry.
 ```sh
 almasi <controller> <method> <args>
 almasi project start alexander.demo
+almasi platform start
 almasi library test o
 almasi library run o --help
 almasi project --help
 ```
 
-Controller modules live under `root/controllers/`. A module's snake_case
+Controller modules live under `root/commands/`. A module's snake_case
 filename defines its controller name; it contains a corresponding PascalCase
 class with a parameterless constructor. Python package discovery finds these
 modules automatically. Public bound methods define commands, method docstrings
@@ -29,7 +30,7 @@ on successful execution.
 The project controller requires explicit full project identities:
 
 ```sh
-almasi project start <user.project> [url]
+almasi project start <user.project> [url] [host] [port]
 almasi project delete <user.project>
 almasi project rename <user.project> <user.new_project>
 almasi project copy <user.project> <user.new_project>
@@ -41,12 +42,12 @@ The selected user's private UTF-8 file
 `GH_WORDWIELD_CLOUD_TOKEN`. The native Project Constants singleton supplies
 default repository owners `wordwield-cloud` and `WordWield`, overridable
 in .env. Ambient environment variables do not select the user or owners.
-Start acquires the concrete project repository from almasi.project.template
-if absent and executes its entry. Omit the URL to use a configured tunnel.
-Use `http://localhost` for a free local port, `http://localhost:56574` for
-a fixed local port, or the external HTTP(S) origin for a hosted Project.
-Project validates and publishes the URL; the CLI forwards it unchanged.
-Existing concrete entry scripts must adopt the updated template to accept URLs.
+Start uses the shared Project library, not a concrete Project repository.
+The optional URL controls public publication; host and port configure the
+listener independently. The existing Project defaults apply when omitted.
+Both start commands run in the foreground through one CLI lifecycle; Ctrl+C
+or SIGTERM invokes the native application stop. The flushed
+`ALMASI_PROJECT_READY` record follows successful startup.
 Workspaces live under
 `~/almasi/users/<user>/projects/<project>/`. The former workspace is not
 migrated automatically. Ctrl+C stops the foreground project. Use the
@@ -61,6 +62,13 @@ is copied. Copy never launches or stops a project or petal. A destination
 collision is rejected; remote failures may leave a partially created family.
 Stop all project and app processes before delete or rename. These operations
 are not atomic across repositories; failures propagate. There is no reset.
+
+The argument-free `almasi platform start` runs the root Platform in the
+foreground through the same CLI lifecycle. It uses the root's
+private configuration rather than a user's Project configuration. Ctrl+C
+stops the root application; independent Project containers retain their own
+lifetimes. Use Python 3.11 or later, with Docker Engine and the Docker CLI available. The Docker CLI and SDK must
+address the same Engine. A missing shared image is built before startup.
 
 The previous flat `almasi run` and `almasi test` commands are now
 `almasi library run` and `almasi library test`.
