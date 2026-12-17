@@ -64,7 +64,7 @@ Stop all project and app processes before delete or rename. These operations
 are not atomic across repositories; failures propagate. There is no reset.
 
 The argument-free `almasi platform start` runs the root Platform in the
-foreground through its existing shared Python entry. It uses the root's
+foreground through its existing `platform.py` entry. It uses the root's
 private configuration rather than a user's Project configuration. Ctrl+C
 stops the root application; independent Project containers retain their own
 lifetimes. Use Python 3.11 or later, with Docker Engine available.

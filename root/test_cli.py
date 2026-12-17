@@ -87,12 +87,12 @@ class TestCli(unittest.TestCase):
 		self.assertEqual(error.exception.code, 0)
 		self.assertIn('{library,platform,project}', output.getvalue())
 
-	# Delegate the argument-free Platform command to the existing shared entry.
+	# Delegate the argument-free Platform command to the existing library entry.
 	# ----------------------------------------------------------------------
 	def test_platform_start(self):
 		with patch.dict(os.environ), patch.object(_Libraries, 'run') as run:
 			cli.Cli()._dispatch(['platform', 'start'])
-			run.assert_called_once_with('platform', [], entry='project_entry.py')
+			run.assert_called_once_with('platform', [])
 			assert os.environ['PYTHONSAFEPATH'] == '1'
 
 		with patch.object(_Libraries, 'run') as run, redirect_stderr(io.StringIO()), \

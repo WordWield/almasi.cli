@@ -6,7 +6,7 @@
 #
 # RESPONSIBILITY BOUNDARIES:
 # Owns: Command selection and safe Python script execution.
-# Delegates: Application lifetime to the shared Project entry.
+# Delegates: Application lifetime to Platform.
 # ==============================================================================
 
 import os
@@ -15,8 +15,6 @@ from almasi._libraries import _Libraries
 
 
 class Platform:
-
-	_ENTRY = 'project_entry.py'  # Existing shared execution entry.
 
 	# ======================================================================
 	# PUBLIC METHODS
@@ -28,4 +26,4 @@ class Platform:
 		'Start the root Platform in the foreground.'
 
 		os.environ['PYTHONSAFEPATH'] = '1'
-		_Libraries.run('platform', [], entry=self._ENTRY)
+		_Libraries.run('platform', [])
