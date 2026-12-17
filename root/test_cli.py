@@ -85,7 +85,22 @@ class TestCli(unittest.TestCase):
 			cli.Cli()._dispatch(['--help'])
 
 		self.assertEqual(error.exception.code, 0)
-		self.assertIn('{library,project}', output.getvalue())
+		self.assertIn('{library,platform,project}', output.getvalue())
+
+	# Delegate the argument-free Platform command to the existing shared entry.
+	# ----------------------------------------------------------------------
+	def test_platform_start(self):
+		with patch.dict(os.environ), patch.object(_Libraries, 'run') as run:
+			cli.Cli()._dispatch(['platform', 'start'])
+			run.assert_called_once_with('platform', [], entry='project_entry.py')
+			assert os.environ['PYTHONSAFEPATH'] == '1'
+
+		with patch.object(_Libraries, 'run') as run, redirect_stderr(io.StringIO()), \
+			self.assertRaises(SystemExit) as error:
+			cli.Cli()._dispatch(['platform', 'start', 'alice.demo'])
+
+		assert error.exception.code == 2
+		run.assert_not_called()
 
 	# Discover project operations without invoking any lifecycle mechanism.
 	# ----------------------------------------------------------------------

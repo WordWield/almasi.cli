@@ -6,6 +6,7 @@ The loader acquires and updates this library before executing its entry.
 ```sh
 almasi <controller> <method> <args>
 almasi project start alexander.demo
+almasi platform start
 almasi library test o
 almasi library run o --help
 almasi project --help
@@ -61,6 +62,12 @@ is copied. Copy never launches or stops a project or petal. A destination
 collision is rejected; remote failures may leave a partially created family.
 Stop all project and app processes before delete or rename. These operations
 are not atomic across repositories; failures propagate. There is no reset.
+
+The argument-free `almasi platform start` runs the root Platform in the
+foreground through its existing shared Python entry. It uses the root's
+private configuration rather than a user's Project configuration. Ctrl+C
+stops the root application; independent Project containers retain their own
+lifetimes. Use Python 3.11 or later, with Docker Engine available.
 
 The previous flat `almasi run` and `almasi test` commands are now
 `almasi library run` and `almasi library test`.
