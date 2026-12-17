@@ -114,7 +114,7 @@ class TestCli(unittest.TestCase):
 			assert worker.run.call_args_list[0].kwargs == expected
 			assert worker.run.call_args_list[1].args == (application.stop,)
 			worker.stop.assert_called_once()
-			assert output.getvalue().splitlines() == ['ALMASI_PROJECT_READY']
+			assert output.getvalue().splitlines() == (['ALMASI_PROJECT_READY'] if name == 'project' else [])
 
 		with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
 			cli.Cli()._dispatch(['platform', 'start', 'alice.demo'])

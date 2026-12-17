@@ -46,8 +46,8 @@ Start uses the shared Project library, not a concrete Project repository.
 The optional URL controls public publication; host and port configure the
 listener independently. The existing Project defaults apply when omitted.
 Both start commands run in the foreground through one CLI lifecycle; Ctrl+C
-or SIGTERM invokes the native application stop. The flushed
-`ALMASI_PROJECT_READY` record follows successful startup.
+or SIGTERM invokes the native application stop. Only `project start` emits the
+flushed `ALMASI_PROJECT_READY` record after successful startup.
 Workspaces live under
 `~/almasi/users/<user>/projects/<project>/`. The former workspace is not
 migrated automatically. Ctrl+C stops the foreground project. Use the

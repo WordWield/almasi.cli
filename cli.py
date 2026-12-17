@@ -96,7 +96,8 @@ class Cli:
 
 				try:
 					started.get_result()
-					print(self._READY, flush=True)
+					if name == 'project':
+						print(self._READY, flush=True)
 					almasi.a.Future().get_result()
 				except KeyboardInterrupt:
 					started.cancel()
