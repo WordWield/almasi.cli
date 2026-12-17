@@ -13,10 +13,16 @@ import argparse
 import importlib
 import inspect
 import pkgutil
+import signal
 import sys
+
+import almasi
 
 
 class Cli:
+
+	_APPLICATIONS = ('project', 'platform')  # Commands that own a foreground application lifetime.
+	_READY        = 'ALMASI_PROJECT_READY'   # Successful startup record observed by Platform.
 
 	# ======================================================================
 	# PRIVATE METHODS
@@ -25,7 +31,7 @@ class Cli:
 	# Discover controller modules through the entry's Python package.
 	# ----------------------------------------------------------------------
 	def _get_controllers(self):
-		package_name = 'root.controllers'
+		package_name = 'root.commands'
 		if __package__:
 			package_name = f'{__package__}.{package_name}'
 
@@ -73,10 +79,33 @@ class Cli:
 		for name, controller in controllers.items():
 			self._add_methods(commands.add_parser(name), controller)
 
-		values     = vars(parser.parse_args(arguments))
-		controller = controllers[values.pop('_controller')]
-		method     = getattr(controller, values.pop('_command'))
-		method(**values)
+		values  = vars(parser.parse_args(arguments))
+		name    = values.pop('_controller')
+		command = values.pop('_command')
+		method  = getattr(controllers[name], command)
+
+		if name in self._APPLICATIONS and command == 'start':
+			application = getattr(almasi, name).extend('cli')
+			signal.signal(signal.SIGTERM, signal.default_int_handler)
+
+			caller = almasi.a.Thread()
+			caller.start()
+
+			try:
+				started = caller.run(method, **values)
+
+				try:
+					started.get_result()
+					print(self._READY, flush=True)
+					almasi.a.Future().get_result()
+				except KeyboardInterrupt:
+					started.cancel()
+				finally:
+					caller.run(application.stop).get_result()
+			finally:
+				caller.stop()
+		else:
+			method(**values)
 
 
 if __name__ == '__main__':

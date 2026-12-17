@@ -5,43 +5,34 @@
 # Expose project commands without owning the Project runtime.
 #
 # RESPONSIBILITY BOUNDARIES:
-# Owns: Command arguments and replacement of the CLI by the concrete application.
+# Owns: Project command arguments.
 # Delegates: Workspace, configuration and repository operations to Project.
 # ==============================================================================
 
 import asyncio
-import os
-import sys
 
 import almasi
 
 
 class Project:
 
-	_ENTRY = 'project.py'  # Entry of the prepared concrete project.
-
 	# ======================================================================
 	# PUBLIC METHODS
 	# ======================================================================
 
-	# Prepare the checkout through its owner and replace the CLI process.
+	# Start the selected Project with explicit publication and listener settings.
 	# ----------------------------------------------------------------------
-	def start(
+	async def start(
 		self,
-		name : str,        # Full user.project name.
-		url  : str = None  # Optional external HTTP(S) origin.
+		name : str,        # Full user.project identity.
+		url  : str = None, # Optional public HTTP(S) URL.
+		host : str = None, # Optional listener host.
+		port : int = None  # Optional listener port.
 	):
-		'''Create or start a named project. Supply its HTTP(S) URL, or omit
-		it to publish through the configured tunnel.'''
+		'''Start a named project in the foreground. Omit the URL to use
+		configured publication. Host and port configure the listener independently.'''
 
-		checkout  = asyncio.run(almasi.project.services.Project.prepare(name))
-		arguments = [sys.executable, os.path.join(checkout, self._ENTRY), name]
-
-		if url is not None:
-			arguments.append(url)
-
-		os.chdir(checkout)
-		os.execv(sys.executable, arguments)
+		await almasi.project.start(name, url, host, port)
 
 	# Permanently delete a stopped project through its owning service.
 	# ----------------------------------------------------------------------

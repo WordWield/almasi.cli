@@ -2,16 +2,16 @@
 # PLATFORM
 # ==============================================================================
 # PURPOSE:
-# Start the root Platform through the existing Python loader.
+# Configure and start the root Platform.
 #
 # RESPONSIBILITY BOUNDARIES:
-# Owns: Command selection and safe Python script execution.
+# Owns: Root startup prerequisites and command arguments.
 # Delegates: Application lifetime to Platform.
 # ==============================================================================
 
-import os
+import subprocess
 
-from almasi._libraries import _Libraries
+import almasi
 
 
 class Platform:
@@ -22,8 +22,16 @@ class Platform:
 
 	# Start the root Platform without selecting a user or Project.
 	# ----------------------------------------------------------------------
-	def start(self):
+	async def start(self):
 		'Start the root Platform in the foreground.'
 
-		os.environ['PYTHONSAFEPATH'] = '1'
-		_Libraries.run('platform', [])
+		platform  = almasi.platform
+		constants = platform.Constants
+		images    = await almasi.a.run_in_thread(subprocess.check_output, [
+			'docker', 'image', 'ls', '--quiet', '--filter', f'reference={constants.RUNTIME_IMAGE}'
+		])
+
+		if not images.strip():
+			await platform.services.Platform.rebuild_image()
+
+		await platform.start(constants.PROJECT_NAME)
