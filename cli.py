@@ -22,7 +22,6 @@ import almasi
 class Cli:
 
 	_APPLICATIONS = ('project', 'platform')  # Commands that own a foreground application lifetime.
-	_READY        = 'ALMASI_PROJECT_READY'   # Successful startup record observed by Platform.
 
 	# ======================================================================
 	# PRIVATE METHODS
@@ -96,8 +95,6 @@ class Cli:
 
 				try:
 					started.get_result()
-					if name == 'project':
-						print(self._READY, flush=True)
 					almasi.a.Future().get_result()
 				except KeyboardInterrupt:
 					started.cancel()
