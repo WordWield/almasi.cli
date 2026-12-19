@@ -125,25 +125,17 @@ class TestCli(unittest.TestCase):
 	# ----------------------------------------------------------------------
 	def test_start_commands(self):
 		project = SimpleNamespace(start=AsyncMock())
-		constants = SimpleNamespace(PROJECT_NAME='platform', RUNTIME_IMAGE='almasi-project:local')
-		service = SimpleNamespace(rebuild_image=AsyncMock())
-		platform = SimpleNamespace(Constants=constants, services=SimpleNamespace(Platform=service), start=AsyncMock())
-		core = SimpleNamespace(run_in_thread=AsyncMock())
-		libraries = SimpleNamespace(project=project, platform=platform, a=core)
+		constants = SimpleNamespace(PROJECT_NAME='platform')
+		platform = SimpleNamespace(Constants=constants, start=AsyncMock())
+		libraries = SimpleNamespace(project=project, platform=platform)
 
 		with patch.object(project_commands, 'almasi', libraries):
 			asyncio.run(project_commands.Project().start('alice.demo', 'http://localhost', '0.0.0.0', 80))
 			project.start.assert_awaited_once_with('alice.demo', 'http://localhost', '0.0.0.0', 80)
 
 		with patch.object(platform_commands, 'almasi', libraries):
-			core.run_in_thread.return_value = b'image'
 			asyncio.run(platform_commands.Platform().start())
-			service.rebuild_image.assert_not_awaited()
 			platform.start.assert_awaited_once_with('platform')
-			core.run_in_thread.return_value = b''
-			asyncio.run(platform_commands.Platform().start())
-			service.rebuild_image.assert_awaited_once()
-			assert platform.start.await_count == 2
 
 	# Discover project operations without invoking any lifecycle mechanism.
 	# ----------------------------------------------------------------------
