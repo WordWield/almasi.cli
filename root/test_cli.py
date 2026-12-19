@@ -146,7 +146,7 @@ class TestCli(unittest.TestCase):
 			cli.Cli()._dispatch(['project', '--help'])
 
 		self.assertEqual(error.exception.code, 0)
-		self.assertIn('{copy,delete,rename,start}', output.getvalue())
+		self.assertIn('{start}', output.getvalue())
 
 		output = io.StringIO()
 
@@ -156,29 +156,11 @@ class TestCli(unittest.TestCase):
 		assert error.exception.code == 0
 		assert 'name [url] [host] [port]' in output.getvalue()
 
-	# Preserve existing non-start command delegation.
+	# Removed commands must not be discoverable or executable.
 	# ----------------------------------------------------------------------
-	def test_project_commands(self):
-		service = SimpleNamespace(rename=AsyncMock(), delete=AsyncMock(), copy=AsyncMock())
-		libraries = SimpleNamespace(project=SimpleNamespace(services=SimpleNamespace(Project=service)))
+	def test_removed_commands(self):
+		for name in ('delete', 'rename', 'copy', 'reset'):
+			with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
+				cli.Cli()._dispatch(['project', name, 'alice.demo'])
 
-		with patch.object(project_commands, 'almasi', libraries):
-			cli.Cli()._dispatch(['project', 'rename', 'alice.demo', 'alice.next'])
-			service.rename.assert_awaited_once_with('alice.demo', 'alice.next')
-			for name, new_name in (('alice.demo', 'alice.rose'), ('alice.demo.weather', 'alice.rose.forecast')):
-				cli.Cli()._dispatch(['project', 'copy', name, new_name])
-			assert [call.args for call in service.copy.await_args_list] == [
-				('alice.demo', 'alice.rose'), ('alice.demo.weather', 'alice.rose.forecast')
-			]
-			cli.Cli()._dispatch(['project', 'delete', 'alice.demo'])
-			service.delete.assert_awaited_once_with('alice.demo')
-
-	# Reset is not part of the project lifecycle API.
-	# ----------------------------------------------------------------------
-	def test_project_reset_is_absent(self):
-		with patch.object(_Libraries, 'run') as run, \
-			redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
-			cli.Cli()._dispatch(['project', 'reset', 'demo'])
-
-		self.assertEqual(error.exception.code, 2)
-		run.assert_not_called()
+			assert error.exception.code == 2
