@@ -31,10 +31,6 @@ The project controller requires explicit full project identities:
 
 ```sh
 almasi project start <user.project> [url] [host] [port]
-almasi project delete <user.project>
-almasi project rename <user.project> <user.new_project>
-almasi project copy <user.project> <user.new_project>
-almasi project copy <user.project.petal> <user.other_project.new_petal>
 ```
 
 The selected user's private UTF-8 file
@@ -47,20 +43,8 @@ The optional URL controls public publication; host and port configure the
 listener independently. The existing Project defaults apply when omitted.
 Both start commands run in the foreground through one CLI lifecycle; Ctrl+C
 or SIGTERM invokes the native application stop.
-Workspaces live under
-`~/almasi/users/<user>/projects/<project>/`. The former workspace is not
-migrated automatically. Ctrl+C stops the foreground project. Use the
-filesystem to list local projects. Delete delegates to Project.delete.
-Rename preserves repository history and moves the local workspace.
-Copy delegates to Project.copy, creates independent private remote repositories
-from the published source, and preserves descriptions. A full project copy
-includes every valid petal repository. A petal copy requires an existing
-destination project. Both identities must belong to the same user and have
-the same kind. No ontology, local changes, old Git history or process state
-is copied. Copy never launches or stops a project or petal. A destination
-collision is rejected; remote failures may leave a partially created family.
-Stop all project and app processes before delete or rename. These operations
-are not atomic across repositories; failures propagate. There is no reset.
+Workspaces live under `~/almasi/users/<user>/projects/<project>/`.
+Platform owns independent Project management; the running Project owns its Petals.
 
 The argument-free `almasi platform start` runs the root Platform in the
 foreground through the same CLI lifecycle. It uses the root's
@@ -68,9 +52,6 @@ private configuration rather than a user's Project configuration. Ctrl+C
 stops the root application; independent Project containers retain their own
 lifetimes. Use Python 3.11 or later, with Docker Engine and the Docker CLI available. The Docker CLI and SDK must
 address the same Engine. A missing shared image is built before startup.
-
-The previous flat `almasi run` and `almasi test` commands are now
-`almasi library run` and `almasi library test`.
 
 The loader's `almasi --version` remains an offline installer diagnostic.
 The CLI is trusted executable code acquired using the same Git policy
