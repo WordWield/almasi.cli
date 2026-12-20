@@ -10,9 +10,10 @@
 # ==============================================================================
 
 from almasi._libraries import _Libraries
+from almasi import a
 
 
-class Library:
+class Library(a.Module):
 
 	_TEST_ENTRY = 'root/test.py'
 

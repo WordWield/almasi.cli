@@ -10,18 +10,14 @@
 # ==============================================================================
 
 import argparse
-import importlib
 import inspect
-import pkgutil
 import signal
 import sys
 
-import almasi
+from almasi import a, cli
 
 
 class Cli:
-
-	_APPLICATIONS = ('project', 'platform')  # Commands that own a foreground application lifetime.
 
 	# ======================================================================
 	# PRIVATE METHODS
@@ -30,81 +26,60 @@ class Cli:
 	# Discover controller modules through the entry's Python package.
 	# ----------------------------------------------------------------------
 	def _get_controllers(self):
-		package_name = 'root.commands'
-		if __package__:
-			package_name = f'{__package__}.{package_name}'
-
-		package     = importlib.import_module(package_name)
-		controllers = {}
-
-		for module in pkgutil.iter_modules(package.__path__):
-			if not module.ispkg and not module.name.startswith('_'):
-				name         = module.name
-				class_name   = ''.join(part.capitalize() for part in name.split('_'))
-				controller   = importlib.import_module(f'{package_name}.{name}')
-
-				controllers[name] = getattr(controller, class_name)()
-
-		return controllers
-
+		modules = cli.controllers.view_modules(a.Module).items()
+		return { name: cls() for name, cls in modules }
+		
 	# Derive command parameters and help from the actual bound methods.
 	# ----------------------------------------------------------------------
-	def _add_methods(self, parser, controller):
-		commands = parser.add_subparsers(dest='_command', required=True)
+	def _get_parser(self, controllers):
+		parser      = argparse.ArgumentParser(prog='almasi')
+		subparsers  = parser.add_subparsers(dest='_controller', required=True)
 
-		for name, method in inspect.getmembers(controller, inspect.ismethod):
-			if not name.startswith('_'):
-				description = inspect.getdoc(method)
-				command     = commands.add_parser(name, help=description, description=description)
+		for controller_name, controller in controllers.items():
+			subparser = subparsers.add_parser(controller_name)
+			commands  = subparser.add_subparsers(dest='_command', required=True)
 
-				for parameter in inspect.signature(method).parameters.values():
-					if parameter.annotation == list[str]:
-						command.add_argument(parameter.name, nargs=argparse.REMAINDER)
+			for method in controller.__list_methods__():
+				command     = commands.add_parser(method.__name__, help=method.__doc__, description=method.__doc__)
+				method_args = controller.__get_method_signature__(method.__name__)['inputs']
+
+				for name, field in method_args.items():
+					if field.get('type') == list[str]:
+						command.add_argument(name, nargs=argparse.REMAINDER)
 					else:
-						options = {'type': parameter.annotation}
+						command.add_argument(name, **field, **({'nargs': '?'} if 'default' in field else {}))
+						
+		return parser
 
-						if parameter.default is not inspect.Parameter.empty:
-							options.update(nargs='?', default=parameter.default)
-
-						command.add_argument(parameter.name, **options)
+	# ======================================================================
+	# PUBLIC METHODS
+	# ======================================================================
 
 	# Bind the selected controller method without interpreting its arguments.
 	# ----------------------------------------------------------------------
-	def _dispatch(self, arguments: list[str]):
-		parser      = argparse.ArgumentParser(prog='almasi')
-		commands    = parser.add_subparsers(dest='_controller', required=True)
-		controllers = self._get_controllers()
+	def dispatch(self, arguments: list[str]):
+		controllers     = self._get_controllers()
+		parser          = self._get_parser(controllers)
+		values          = vars(parser.parse_args(arguments))
+		method_name     = values.pop('_command')
+		controller_name = values.pop('_controller')
+		method          = controllers[controller_name].__get_method__(method_name)
 
-		for name, controller in controllers.items():
-			self._add_methods(commands.add_parser(name), controller)
+		signal.signal(signal.SIGTERM, signal.default_int_handler)
 
-		values  = vars(parser.parse_args(arguments))
-		name    = values.pop('_controller')
-		command = values.pop('_command')
-		method  = getattr(controllers[name], command)
+		thread = a.Thread()
+		thread.start()
 
-		if name in self._APPLICATIONS and command == 'start':
-			application = getattr(almasi, name).extend('cli')
-			signal.signal(signal.SIGTERM, signal.default_int_handler)
-
-			caller = almasi.a.Thread()
-			caller.start()
+		try:
+			future = thread.run(method, **values)
 
 			try:
-				started = caller.run(method, **values)
-
-				try:
-					started.get_result()
-					almasi.a.Future().get_result()
-				except KeyboardInterrupt:
-					started.cancel()
-				finally:
-					caller.run(application.stop).get_result()
-			finally:
-				caller.stop()
-		else:
-			method(**values)
+				future.get_result()
+			except KeyboardInterrupt:
+				future.cancel()
+		finally:
+			thread.stop()
 
 
 if __name__ == '__main__':
-	Cli()._dispatch(sys.argv[1:])
+	Cli().dispatch(sys.argv[1:])
