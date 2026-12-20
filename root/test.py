@@ -1,7 +1,5 @@
-import unittest
-
-from test_cli import TestCli
+from almasi import cli
 
 
 if __name__ == '__main__':
-	unittest.main()
+	cli.tester.run_layer(cli)

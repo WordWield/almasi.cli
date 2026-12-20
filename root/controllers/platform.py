@@ -23,4 +23,4 @@ class Platform(a.Module):
 	async def start(self):
 		'Start the root Platform in the foreground.'
 
-		await platform.start(platform.Constants.PROJECT_NAME)
+		return await platform.start(platform.Constants.PROJECT_NAME)

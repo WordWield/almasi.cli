@@ -30,4 +30,4 @@ class Project(a.Module):
 		'''Start a named project in the foreground. Omit the URL to use
 		configured publication. Host and port configure the listener independently.'''
 
-		await project.start(name, url, host, port)
+		return await project.start(name, url, host, port)
