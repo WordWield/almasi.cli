@@ -9,7 +9,8 @@
 # Delegates: Application lifetime to Platform.
 # ==============================================================================
 
-from almasi import a, platform
+import almasi
+from almasi import a
 
 
 class Platform(a.Module):
@@ -23,4 +24,5 @@ class Platform(a.Module):
 	async def start(self):
 		'Start the root Platform in the foreground.'
 
+		platform = almasi.platform
 		return await platform.start(platform.Constants.PROJECT_NAME)

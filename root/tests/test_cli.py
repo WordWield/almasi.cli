@@ -53,7 +53,7 @@ class TestCli(cli.Tester):
 	# ----------------------------------------------------------------------
 	@classmethod
 	def test_dispatch(cls):
-		path = cli.join('controllers', 'lifetime_probe.py')
+		path = os.path.join(cli.controllers.get_path(), 'lifetime_probe.py')
 		assert not os.path.exists(path)
 
 		try:
