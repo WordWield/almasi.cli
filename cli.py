@@ -97,12 +97,12 @@ class Cli:
 		thread   = a.Thread()
 
 		try:
-			lifetime = thread.start(partial(self._execute, method, values))
+			lifetime_future = thread.start(partial(self._execute, method, values))
 
 			try:
-				lifetime.get_result()
+				lifetime_future.get_result()
 			except KeyboardInterrupt:
-				lifetime.cancel()
+				lifetime_future.cancel()
 			finally:
 				thread.stop()
 		finally:
