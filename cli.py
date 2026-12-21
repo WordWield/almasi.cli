@@ -14,21 +14,25 @@ import inspect
 import signal
 import sys
 
+from functools import partial
+
+import almasi
 from almasi import a, cli
 
 
 class Cli:
 
+	_APPLICATIONS = ('project', 'platform')  # Commands selecting an inherited application namespace.
 	# ======================================================================
 	# PRIVATE METHODS
 	# ======================================================================
 
-	# Discover controller modules through the entry's Python package.
+	# Discover declared command controllers through the native library namespace.
 	# ----------------------------------------------------------------------
 	def _get_controllers(self):
 		modules = cli.controllers.view_modules(a.Module).items()
-		return { name: cls() for name, cls in modules }
-		
+		return {name: cls() for name, cls in modules}
+
 	# Derive command parameters and help from the actual bound methods.
 	# ----------------------------------------------------------------------
 	def _get_parser(self, controllers):
@@ -40,16 +44,34 @@ class Cli:
 			commands  = subparser.add_subparsers(dest='_command', required=True)
 
 			for method in controller.__list_methods__():
-				command     = commands.add_parser(method.__name__, help=method.__doc__, description=method.__doc__)
-				method_args = controller.__get_method_signature__(method.__name__)['inputs']
+				if method.__name__ in vars(type(controller)):
+					command     = commands.add_parser(method.__name__, help=method.__doc__, description=method.__doc__)
+					method_args = controller.__get_method_signature__(method.__name__)['inputs']
 
-				for name, field in method_args.items():
-					if field.get('type') == list[str]:
-						command.add_argument(name, nargs=argparse.REMAINDER)
-					else:
-						command.add_argument(name, **field, **({'nargs': '?'} if 'default' in field else {}))
-						
+					for name, field in method_args.items():
+						if field.get('type') == list[str]:
+							command.add_argument(name, nargs=argparse.REMAINDER)
+						else:
+							command.add_argument(name, **field, **({'nargs': '?'} if 'default' in field else {}))
+
 		return parser
+
+	# Retain a returned execution through completion and cancel it on interruption.
+	# ----------------------------------------------------------------------
+	async def _execute(self, method, values):
+		result = method(**values)
+
+		if inspect.isawaitable(result) and not isinstance(result, a.Future):
+			result = await result
+
+		if isinstance(result, a.Future):
+			try:
+				await result
+			finally:
+				await result.acancel()
+
+				if result.status == a.Future.FAILED:
+					result.get_result()
 
 	# ======================================================================
 	# PUBLIC METHODS
@@ -57,7 +79,10 @@ class Cli:
 
 	# Bind the selected controller method without interpreting its arguments.
 	# ----------------------------------------------------------------------
-	def dispatch(self, arguments: list[str]):
+	def dispatch(
+		self,
+		arguments: list[str]  # Command coordinates and positional arguments.
+	):
 		controllers     = self._get_controllers()
 		parser          = self._get_parser(controllers)
 		values          = vars(parser.parse_args(arguments))
@@ -65,21 +90,26 @@ class Cli:
 		controller_name = values.pop('_controller')
 		method          = controllers[controller_name].__get_method__(method_name)
 
-		signal.signal(signal.SIGTERM, signal.default_int_handler)
+		if controller_name in self._APPLICATIONS and method_name == 'start':
+			getattr(almasi, controller_name).extend('cli')
 
-		thread = a.Thread()
-		thread.start()
+		previous = signal.signal(signal.SIGTERM, signal.default_int_handler)
+		thread   = a.Thread()
 
 		try:
-			future = thread.run(method, **values)
+			lifetime_future = thread.start(partial(self._execute, method, values))
 
 			try:
-				future.get_result()
+				lifetime_future.get_result()
 			except KeyboardInterrupt:
-				future.cancel()
+				lifetime_future.cancel()
+			finally:
+				thread.stop()
 		finally:
-			thread.stop()
+			signal.signal(signal.SIGTERM, previous)
 
 
 if __name__ == '__main__':
 	Cli().dispatch(sys.argv[1:])
+else:
+	cli = a.extend('cli')

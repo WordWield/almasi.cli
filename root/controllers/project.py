@@ -9,7 +9,8 @@
 # Delegates: Workspace, configuration and repository operations to Project.
 # ==============================================================================
 
-from almasi import a, project
+import almasi
+from almasi import a
 
 
 class Project(a.Module):
@@ -30,4 +31,4 @@ class Project(a.Module):
 		'''Start a named project in the foreground. Omit the URL to use
 		configured publication. Host and port configure the listener independently.'''
 
-		await project.start(name, url, host, port)
+		return await almasi.project.start(name, url, host, port)

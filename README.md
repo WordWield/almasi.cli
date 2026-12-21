@@ -12,14 +12,24 @@ almasi library run o --help
 almasi project --help
 ```
 
-Controller modules live under `root/commands/`. A module's snake_case
+Controller modules live under `root/controllers/`. A module's snake_case
 filename defines its controller name; it contains a corresponding PascalCase
-class with a parameterless constructor. Python package discovery finds these
-modules automatically. Public bound methods define commands, method docstrings
+`a.Module` subclass with a parameterless constructor. Native `view_modules`
+discovers the controllers. Public methods declared on each controller define commands, method docstrings
 supply help, scalar annotations define positional argument types, scalar
 parameters with defaults are optional positional arguments, and a final
 `list[str]` parameter receives remaining arguments unchanged. Private methods
-are not exposed.
+and inherited framework methods are not exposed.
+
+The CLI admits the selected method as the root operation of a Core Thread.
+Synchronous and asynchronous commands share that execution. A returned Core
+Future transfers the command lifetime to the dispatcher: the dispatcher waits
+for it and requests actual cancellation on interruption. Commands returning
+ordinary values finish immediately. No controller-specific stop lookup exists.
+The existing Project and Platform entry selections extend their respective
+application namespaces in the main CLI module before execution. Selection is
+independent of lifetime handling: both start methods return the shared Project
+Lifetime Future, and CLI does not invoke component-specific stop methods.
 
 The library controller preserves existing execution behavior: run executes the
 selected library's standalone entry from the caller's directory; test executes
