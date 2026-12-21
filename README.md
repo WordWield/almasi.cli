@@ -26,8 +26,10 @@ Synchronous and asynchronous commands share that execution. A returned Core
 Future transfers the command lifetime to the dispatcher: the dispatcher waits
 for it and requests actual cancellation on interruption. Commands returning
 ordinary values finish immediately. No controller-specific stop lookup exists.
-Project and Platform must return their own Lifetime Futures and establish their
-application context before the foreground integration can be accepted.
+The existing Project and Platform entry selections extend their respective
+application namespaces in the main CLI module before execution. Selection is
+independent of lifetime handling: both start methods return the shared Project
+Lifetime Future, and CLI does not invoke component-specific stop methods.
 
 The library controller preserves existing execution behavior: run executes the
 selected library's standalone entry from the caller's directory; test executes

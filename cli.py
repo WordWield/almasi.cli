@@ -16,11 +16,13 @@ import sys
 
 from functools import partial
 
+import almasi
 from almasi import a, cli
 
 
 class Cli:
 
+	_APPLICATIONS = ('project', 'platform')  # Commands selecting an inherited application namespace.
 	# ======================================================================
 	# PRIVATE METHODS
 	# ======================================================================
@@ -88,19 +90,23 @@ class Cli:
 		controller_name = values.pop('_controller')
 		method          = controllers[controller_name].__get_method__(method_name)
 
+		if controller_name in self._APPLICATIONS and method_name == 'start':
+			getattr(almasi, controller_name).extend('cli')
+
 		previous = signal.signal(signal.SIGTERM, signal.default_int_handler)
 		thread   = a.Thread()
-		lifetime = thread.start(partial(self._execute, method, values))
 
 		try:
-			lifetime.get_result()
-		except KeyboardInterrupt:
-			...
-		finally:
+			lifetime = thread.start(partial(self._execute, method, values))
+
 			try:
-				thread.stop()
+				lifetime.get_result()
+			except KeyboardInterrupt:
+				lifetime.cancel()
 			finally:
-				signal.signal(signal.SIGTERM, previous)
+				thread.stop()
+		finally:
+			signal.signal(signal.SIGTERM, previous)
 
 
 if __name__ == '__main__':
