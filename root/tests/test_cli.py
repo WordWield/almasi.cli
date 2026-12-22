@@ -141,7 +141,7 @@ class LifetimeProbe(a.Module):
 						process.send_signal(sig)
 						stdout, stderr = process.communicate(timeout=10)
 						assert process.returncode == 0, stderr
-					assert 'Details:' not in stderr and 'Traceback' not in stderr
+						assert 'Details:' not in stderr and 'Traceback' not in stderr
 
 						with open(marker) as file:
 							assert file.read() == 'ready closed'
