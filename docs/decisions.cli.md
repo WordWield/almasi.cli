@@ -14,10 +14,14 @@ Application CLI controller operations execute inside the already running App ins
 
 The external `almasi <libname> start ...` command returns and prints the instance name. Subsequent commands address the instance as `almasi <libname> <instance> <action> ...`, including stop. The library name and instance name together identify the running application. This is the external CLI contract, not a change to the Core `Lifecycle.start()` return value (Lifetime Future). Instance name generation and safe cross-process resolution must be established using existing mechanisms wherever possible.
 
+### 3. Physical process communication
+
+Use Core `a.Process` for launching and controlling application instances. Local socket communication belongs to the Core Process mechanism and must be reused if present, or implemented there if necessary. The CLI protocol and its transport use that generic capability rather than implementing a second process communication mechanism. Core must remain independent of CLI semantics. The exact socket API and lifetime ownership still require agreement.
+
 ## Remaining decisions
 
-3. Physical CLI transport and reuse of existing communication.
-4. Publication and invocation contract for CLI controllers.
-5. Preservation of existing commands and migration boundaries.
+4. Lifetime of the Process owner after the external start command returns (added by decision 3: the current Process registry is interpreter-local).
+5. Publication and invocation contract for CLI controllers, including the necessary Process communication contract.
+6. Preservation of existing commands and migration boundaries.
 
 No production changes are authorized by this document alone.
