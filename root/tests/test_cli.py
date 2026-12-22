@@ -9,8 +9,10 @@
 # Delegates: Execution and cancellation to the native CLI and Core.
 # ==============================================================================
 
+import errno
 import os
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -58,6 +60,8 @@ class TestCli(cli.Tester):
 
 		try:
 			cli.controllers.write('lifetime_probe.py', '''
+import socket
+
 from almasi import a
 
 
@@ -65,6 +69,16 @@ class LifetimeProbe(a.Module):
 
 	def echo(self, name: str, arguments: list[str]):
 		print(name, arguments)
+
+	def bind(self, port: int):
+		try:
+			with socket.create_server(('127.0.0.1', port)):
+				print('bound')
+		except OSError:
+			try:
+				raise SystemExit(3)
+			except SystemExit as error:
+				raise RuntimeError('HTTP server startup failed: 3') from error
 
 	async def wait(self, path: str):
 		return a.Thread.get_current().run(self._hold, path)
@@ -84,6 +98,32 @@ class LifetimeProbe(a.Module):
 			assert result.returncode == 0, result.stderr
 			assert "name ['--flag']" in result.stdout
 
+			with tempfile.TemporaryDirectory() as directory, socket.create_server(('127.0.0.1', 0)) as listener:
+				port = listener.getsockname()[1]
+				result = subprocess.run(cls._get_command('lifetime_probe', 'bind', str(port)),
+					capture_output=True, text=True, timeout=60, env={**os.environ, 'TMPDIR': directory})
+				assert result.returncode == 1, result.stderr
+				assert 'Error:' in result.stderr and os.strerror(errno.EADDRINUSE) in result.stderr
+				assert 'Traceback' not in result.stderr, result.stderr
+				assert 'Details:' in result.stderr, result.stderr
+				path_to_log = result.stderr.split('Details: ', 1)[1].splitlines()[0]
+				assert os.path.commonpath([os.path.realpath(directory), os.path.realpath(path_to_log)]) == (
+					os.path.realpath(directory)
+				)
+				assert not os.stat(os.path.dirname(path_to_log)).st_mode & 0o077
+
+				with open(path_to_log, encoding='utf-8') as file:
+					log = file.read()
+
+				assert 'Traceback' in log and 'OSError' in log and 'SystemExit: 3' in log
+				assert 'RuntimeError: HTTP server startup failed: 3' in log
+				print(result.stderr, end='')
+
+			result = subprocess.run(cls._get_command('lifetime_probe', 'bind', 'invalid'),
+				capture_output=True, text=True, timeout=60)
+			assert result.returncode == 2 and 'usage:' in result.stderr
+			assert 'Details:' not in result.stderr
+
 			for sig in (signal.SIGINT, signal.SIGTERM):
 				with tempfile.TemporaryDirectory() as directory:
 					marker = os.path.join(directory, 'state')
@@ -101,6 +141,7 @@ class LifetimeProbe(a.Module):
 						process.send_signal(sig)
 						stdout, stderr = process.communicate(timeout=10)
 						assert process.returncode == 0, stderr
+						assert 'Details:' not in stderr and 'Traceback' not in stderr
 
 						with open(marker) as file:
 							assert file.read() == 'ready closed'

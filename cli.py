@@ -5,15 +5,18 @@
 # Interpret controller commands directly from public method signatures.
 #
 # RESPONSIBILITY BOUNDARIES:
-# Owns: Controller and method selection, help and argument binding.
+# Owns: Command selection, argument binding and terminal failure reporting.
 # Delegates: Command behavior to the selected controller.
 # ==============================================================================
 
 import argparse
 import inspect
+import logging
+import os
 import signal
 import sys
-
+import tempfile
+import traceback
 from functools import partial
 
 import almasi
@@ -110,6 +113,31 @@ class Cli:
 
 
 if __name__ == '__main__':
-	Cli().dispatch(sys.argv[1:])
+	try:
+		Cli().dispatch(sys.argv[1:])
+	except Exception as error:
+		reason = traceback.TracebackException.from_exception(error)
+
+		while cause := reason.__cause__ or (None if reason.__suppress_context__ else reason.__context__):
+			reason = cause
+
+		print('Error:', str(reason) or reason.exc_type.__name__, file=sys.stderr)
+
+		try:
+			directory = a.Directory(cli, tempfile.mkdtemp(prefix='almasi-cli-'), 'cli.error')
+
+			with a.Logger().logging(directory):
+				logging.exception('Command failed')
+
+			path = directory.join('log.txt')
+
+			if os.path.getsize(path):
+				print('Details:', path, file=sys.stderr)
+			else:
+				traceback.print_exception(error)
+		except Exception:
+			traceback.print_exception(error)
+
+		sys.exit(1)
 else:
 	cli = a.extend('cli')
