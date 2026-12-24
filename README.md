@@ -7,8 +7,8 @@ The loader acquires and updates this library before executing its entry.
 almasi <controller> <method> <args>
 almasi project start alexander.demo
 almasi platform start
-almasi library test o
-almasi library run o --help
+almasi lib test o
+almasi lib run o --help
 almasi project --help
 ```
 
@@ -31,7 +31,7 @@ application namespaces in the main CLI module before execution. Selection is
 independent of lifetime handling: both start methods return the shared Project
 Lifetime Future, and CLI does not invoke component-specific stop methods.
 
-The library controller preserves existing execution behavior: run executes the
+The `lib` controller replaces `library` and preserves existing execution behavior: run executes the
 selected library's standalone entry from the caller's directory; test executes
 `root/test.py` from that library's checkout. Both delegate acquisition,
 dependency installation and process replacement to the loader. Neither returns
