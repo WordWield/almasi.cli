@@ -44,7 +44,15 @@ class TestCli(cli.Tester):
 	def test_help(cls):
 		result = subprocess.run(cls._get_command('--help'), capture_output=True, text=True, timeout=60)
 		assert result.returncode == 0, result.stderr
-		assert 'library' in result.stdout and 'platform' in result.stdout and 'project' in result.stdout
+		assert 'lib' in result.stdout and 'library' not in result.stdout
+		assert 'platform' in result.stdout and 'project' in result.stdout
+
+		result = subprocess.run(cls._get_command('lib', '--help'), capture_output=True, text=True, timeout=60)
+		assert result.returncode == 0, result.stderr
+		assert '{run,test}' in result.stdout
+
+		result = subprocess.run(cls._get_command('library', '--help'), capture_output=True, text=True, timeout=60)
+		assert result.returncode == 2 and 'invalid choice' in result.stderr
 
 		result = subprocess.run(cls._get_command('project', '--help'), capture_output=True, text=True, timeout=60)
 		assert result.returncode == 0, result.stderr

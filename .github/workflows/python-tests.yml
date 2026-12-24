@@ -69,7 +69,7 @@ jobs:
           export HOME="$work/home"
           mkdir -p "$HOME"
           almasi project --help
-          almasi library --help
+          almasi lib --help
           python "$ALMASI_PATH/almasi.cli/root/test.py"
       - name: Verify isolated cleanup
         if: always()

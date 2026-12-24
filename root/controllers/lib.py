@@ -1,5 +1,5 @@
 # ==============================================================================
-# LIBRARY
+# LIB
 # ==============================================================================
 # PURPOSE:
 # Expose the existing library execution operations to the CLI.
@@ -13,7 +13,7 @@ from almasi._libraries import _Libraries
 from almasi import a
 
 
-class Library(a.Module):
+class Lib(a.Module):
 
 	_TEST_ENTRY = 'root/test.py'
 
