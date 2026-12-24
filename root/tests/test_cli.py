@@ -32,7 +32,7 @@ class TestCli(cli.Tester):
 	# ----------------------------------------------------------------------
 	@staticmethod
 	def _get_command(*arguments):
-		return [sys.executable, os.path.join(_Libraries.get_path('cli'), 'cli.py'), *arguments]
+		return [sys.executable, os.path.join(_Libraries.get_path('cli'), 'main.py'), *arguments]
 
 	# ======================================================================
 	# PUBLIC METHODS
