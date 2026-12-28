@@ -64,6 +64,10 @@ class TestCli(cli.Tester):
 		assert '{start}' in result.stdout
 		assert 'warn' not in result.stdout
 
+		result = subprocess.run(cls._get_command('platform', '--help'), capture_output=True, text=True, timeout=60)
+		assert result.returncode == 0, result.stderr
+		assert '{start,tail}' in result.stdout
+
 	# Verify finite and returned-Future commands through actual process termination.
 	# ----------------------------------------------------------------------
 	@classmethod

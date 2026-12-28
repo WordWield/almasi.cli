@@ -60,7 +60,7 @@ class Cli:
 
 	# Retain a returned execution through completion and cancel it on interruption.
 	# ----------------------------------------------------------------------
-	async def _execute(self, method, values):
+	async def _execute(self, method, values, tail=None):
 		result = method(**values)
 
 		if inspect.isawaitable(result) and not isinstance(result, a.Future):
@@ -74,6 +74,8 @@ class Cli:
 
 				if result.status == a.Future.FAILED:
 					result.get_result()
+		elif tail is not None:
+			await tail([])
 
 	# ======================================================================
 	# PUBLIC METHODS
@@ -91,6 +93,9 @@ class Cli:
 		method_name     = values.pop('_command')
 		controller_name = values.pop('_controller')
 		method          = controllers[controller_name].__get_method__(method_name)
+		tail            = controllers[controller_name].tail if (
+			controller_name == 'platform' and method_name == 'start'
+		) else None
 
 		if controller_name in self._APPLICATIONS and method_name == 'start':
 			getattr(almasi, controller_name).extend('cli')
@@ -99,7 +104,7 @@ class Cli:
 		thread   = a.Thread()
 
 		try:
-			lifetime_future = thread.start(partial(self._execute, method, values))
+			lifetime_future = thread.start(partial(self._execute, method, values, tail))
 
 			try:
 				lifetime_future.get_result()

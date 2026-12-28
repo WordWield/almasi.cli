@@ -25,11 +25,12 @@ The CLI admits the selected method as the root operation of a Core Thread.
 Synchronous and asynchronous commands share that execution. A returned Core
 Future transfers the command lifetime to the dispatcher: the dispatcher waits
 for it and requests actual cancellation on interruption. Commands returning
-ordinary values finish immediately. No controller-specific stop lookup exists.
+ordinary values finish immediately, except terminal Platform start, which composes
+native tail after readiness. No controller-specific stop lookup exists.
 The existing Project and Platform entry selections extend their respective
 application namespaces in the main CLI module before execution. Selection is
-independent of lifetime handling: both start methods return the shared Project
-Lifetime Future, and CLI does not invoke component-specific stop methods.
+independent of lifetime handling: inside-container Platform and Project start return the shared Project Lifetime
+Future. Direct host Platform start returns None after native readiness.
 
 The `lib` controller replaces `library` and preserves existing execution behavior: run executes the
 selected library's standalone entry from the caller's directory; test executes
@@ -51,17 +52,36 @@ in .env. Ambient environment variables do not select the user or owners.
 Start uses the shared Project library, not a concrete Project repository.
 The optional URL controls public publication; host and port configure the
 listener independently. The existing Project defaults apply when omitted.
-Both start commands run in the foreground through one CLI lifecycle; Ctrl+C
+Project start runs in the foreground through one CLI lifecycle; Ctrl+C
 or SIGTERM invokes the native application stop.
-Workspaces live under `~/almasi/users/<user>/projects/<project>/`.
+Project directories live under `~/almasi/users/<user>/projects/<project>/`.
 Platform owns independent Project management; the running Project owns its Petals.
 
-The argument-free `almasi platform start` runs the root Platform in the
-foreground through the same CLI lifecycle. It uses the root's
-private configuration rather than a user's Project configuration. Ctrl+C
-stops the root application; independent Project containers retain their own
-lifetimes. Use Python 3.11 or later, with Docker Engine and the Docker CLI available. The Docker CLI and SDK must
-address the same Engine. A missing shared image is built before startup.
+The argument-free `almasi platform start` creates or acquires the owned
+`platform` Docker container from the Platform repository, waits for native
+Discovery health and then follows stdout/stderr. Run with the approved
+fine-grained read-only GitHub credential in the existing GH_TOKEN environment
+variable; the operator must verify its repository scope and Contents read-only
+permission before invoking the command. Do not use a Petal write credential.
+The trusted Platform receives the existing durable Almasi directory at its
+absolute host path and the native Engine socket. It does not publish a host
+backend port. The root private .secrets/.env remains the source of application
+configuration; configure a fixed positive PORT (default 8080). Inside Docker
+the same CLI command starts the actual application at its native ingress IP.
+Ordinary Projects must not receive the Engine socket. No application image build.
+
+```sh
+almasi platform start
+almasi platform tail stdout stderr
+```
+
+Ctrl+C while observing logs does not stop Platform. Programmatic
+`await cli.controllers.Platform.start()` on the host returns None after
+native readiness and does not observe logs. A direct tail call accepts a list
+of selected native channels (empty selects both). This revision does not yet
+establish concurrent create/start convergence, private credential permission
+verification, or multi-network restart listener selection. Those remain
+native acceptance gates.
 
 The loader's `almasi --version` remains an offline installer diagnostic.
 The CLI is trusted executable code acquired using the same Git policy
