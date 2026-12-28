@@ -78,11 +78,20 @@ class Platform(a.Singleton):
 						'interval': 10**9, 'timeout': 10**9, 'start_period': 180 * 10**9, 'retries': 1
 					}
 				)
-				await container.create()
+				try:
+					await container.create()
+				except FileExistsError as error:
+					container = await almasi.docker.Container.get(name, labels=labels)
+					if container is not None:
+						await container.start()
+					else:
+						raise error
+				else:
+					await container.start()
 			else:
 				raise ValueError('Provide the approved read-only GH_TOKEN and a fixed Platform port')
-
-		await container.start()
+		else:
+			await container.start()
 
 	# ======================================================================
 	# PUBLIC METHODS
