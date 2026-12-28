@@ -47,7 +47,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: WordWield/almasi.a
-          ref: c67c5ab67f3fcecf925b0ef7c3253c86211e3851
+          ref: 6a1db581f8ae1124f7f0d6d06021ad952a4f823b
           path: core
       - name: Test the installed command entry and dispatch
         shell: bash

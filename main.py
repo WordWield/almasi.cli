@@ -33,8 +33,7 @@ class Cli:
 	# Discover declared command controllers through the native library namespace.
 	# ----------------------------------------------------------------------
 	def _get_controllers(self):
-		modules = cli.controllers.view_modules(a.Module).items()
-		return {name: cls() for name, cls in modules}
+		return dict(cli.controllers.view_modules(a.Singleton).items())
 
 	# Derive command parameters and help from the actual bound methods.
 	# ----------------------------------------------------------------------
