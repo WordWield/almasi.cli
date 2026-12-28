@@ -17,7 +17,9 @@ import subprocess
 import sys
 import tempfile
 import time
+from unittest.mock import AsyncMock, Mock, patch
 
+import almasi
 from almasi            import a, cli
 from almasi._libraries import _Libraries
 
@@ -67,6 +69,57 @@ class TestCli(cli.Tester):
 		result = subprocess.run(cls._get_command('platform', '--help'), capture_output=True, text=True, timeout=60)
 		assert result.returncode == 0, result.stderr
 		assert '{start,tail}' in result.stdout
+
+	# Recover only an owned native name conflict and preserve a vanished conflict.
+	# ----------------------------------------------------------------------
+	@classmethod
+	async def test_platform_create_conflict(cls):
+		with tempfile.TemporaryDirectory() as directory:
+			constants = Mock()
+			constants.PROJECT_NAME      = 'platform-conflict'
+			constants.PROJECT_DIRECTORY = directory
+			constants.BUILD_OWNER       = 'WordWield'
+			constants.PORT              = 8080
+			constants.read.return_value  = {'PORT': '8080'}
+			platform = Mock(Constants=constants)
+			existing = Mock()
+			existing.start = AsyncMock()
+			labels = {'almasi.platform.root': constants.PROJECT_NAME}
+
+			for recovered in (existing, None):
+				error = FileExistsError('Native container name conflict')
+				container = Mock()
+				container.create = AsyncMock(side_effect=error)
+				container.start  = AsyncMock()
+				container_type = Mock(return_value=container)
+				container_type.get = AsyncMock(side_effect=[None, recovered])
+				docker = Mock(Container=container_type)
+
+				with (
+					patch.object(almasi, 'platform', platform, create=True),
+					patch.object(almasi, 'docker', docker, create=True),
+					patch.object(a.services.Git, 'is_valid_token', return_value=True),
+					patch.object(type(cli.controllers.Platform), '_DOCKER_MARKER', os.path.join(directory, 'absent')),
+					patch.dict(os.environ, {'HOME': directory, 'GH_TOKEN': 'test-read-token'})
+				):
+					if recovered is not None:
+						assert await cli.controllers.Platform.start() is None
+					else:
+						try:
+							await cli.controllers.Platform.start()
+						except FileExistsError as actual:
+							assert actual is error
+						else:
+							assert False, 'Missing native container hid the original conflict'
+
+				assert container_type.get.await_count == 2
+				assert all(
+					call.args == (constants.PROJECT_NAME,) and call.kwargs == {'labels': labels}
+					for call in container_type.get.await_args_list
+				)
+				assert container.create.await_count == 1
+				assert container.start.await_count == 0
+				assert existing.start.await_count == (1 if recovered is not None else 0)
 
 	# Verify finite and returned-Future commands through actual process termination.
 	# ----------------------------------------------------------------------
