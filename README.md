@@ -26,7 +26,7 @@ Synchronous and asynchronous commands share that execution. A returned Core
 Future transfers the command lifetime to the dispatcher: the dispatcher waits
 for it and requests actual cancellation on interruption. Commands returning
 ordinary values finish immediately, except terminal Platform start, which composes
-native tail after readiness. No controller-specific stop lookup exists.
+native tail after readiness. Project exposes an explicit native stop operation; it does not change application Future handling.
 The existing Project and Platform entry selections extend their respective
 application namespaces in the main CLI module before execution. Selection is
 independent of lifetime handling: inside-container Platform and Project start return the shared Project Lifetime
@@ -54,8 +54,16 @@ The optional URL controls public publication; host and port configure the
 listener independently. The existing Project defaults apply when omitted.
 Project start runs in the foreground through one CLI lifecycle; Ctrl+C
 or SIGTERM invokes the native application stop.
+
+The active Platform application uses the same Project controller to manage
+native containers: `await cli.controllers.Project.start(name)` restores an
+existing container, while passing its assigned URL, host and port provisions
+it when absent. Both return only after native readiness and provide the actual
+published URL to Platform. `await cli.controllers.Project.stop(name)` removes
+the container and its owned network while preserving the durable Project
+directory and ontology. The Engine socket remains exclusive to trusted Platform.
 Project directories live under `~/almasi/users/<user>/projects/<project>/`.
-Platform owns independent Project management; the running Project owns its Petals.
+Platform owns domain-level Project state and publication. CLI owns native Project containers and per-Project network topology; the running Project owns its Petals.
 
 The argument-free `almasi platform start` creates or acquires the owned
 `platform` Docker container from the Platform repository, waits for native

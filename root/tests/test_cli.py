@@ -63,7 +63,7 @@ class TestCli(cli.Tester):
 
 		result = subprocess.run(cls._get_command('project', '--help'), capture_output=True, text=True, timeout=60)
 		assert result.returncode == 0, result.stderr
-		assert '{start}' in result.stdout
+		assert '{start,stop}' in result.stdout
 		assert 'warn' not in result.stdout
 
 		result = subprocess.run(cls._get_command('platform', '--help'), capture_output=True, text=True, timeout=60)
