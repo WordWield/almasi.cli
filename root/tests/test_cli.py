@@ -82,11 +82,12 @@ class TestCli(cli.Tester):
 			constants.PORT              = 8080
 			constants.read.return_value  = {'PORT': '8080'}
 			platform = Mock(Constants=constants)
-			existing = Mock()
-			existing.start = AsyncMock()
 			labels = {'almasi.platform.root': constants.PROJECT_NAME}
 
-			for recovered in (existing, None):
+			for should_recover in (True, False):
+				existing = Mock()
+				existing.start = AsyncMock()
+				recovered = existing if should_recover else None
 				error = FileExistsError('Native container name conflict')
 				container = Mock()
 				container.create = AsyncMock(side_effect=error)
