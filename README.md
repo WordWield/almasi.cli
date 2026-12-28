@@ -14,7 +14,7 @@ almasi project --help
 
 Controller modules live under `root/controllers/`. A module's snake_case
 filename defines its controller name; it contains a corresponding PascalCase
-`a.Module` subclass with a parameterless constructor. Native `view_modules`
+`a.Singleton` subclass with a parameterless constructor. Native `view_modules`
 discovers the controllers. Public methods declared on each controller define commands, method docstrings
 supply help, scalar annotations define positional argument types, scalar
 parameters with defaults are optional positional arguments, and a final

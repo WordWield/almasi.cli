@@ -13,7 +13,7 @@ import almasi
 from almasi import a
 
 
-class Platform(a.Module):
+class Platform(a.Singleton):
 
 	# ======================================================================
 	# PUBLIC METHODS

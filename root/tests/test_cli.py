@@ -18,7 +18,7 @@ import sys
 import tempfile
 import time
 
-from almasi            import cli
+from almasi            import a, cli
 from almasi._libraries import _Libraries
 
 
@@ -42,6 +42,11 @@ class TestCli(cli.Tester):
 	# ----------------------------------------------------------------------
 	@classmethod
 	def test_help(cls):
+		controllers = dict(cli.controllers.view_modules(a.Singleton).items())
+		assert controllers['platform'] is cli.controllers.Platform
+		assert controllers['project'] is cli.controllers.Project
+		assert controllers['lib'] is cli.controllers.Lib
+
 		result = subprocess.run(cls._get_command('--help'), capture_output=True, text=True, timeout=60)
 		assert result.returncode == 0, result.stderr
 		assert 'lib' in result.stdout and 'library' not in result.stdout
@@ -73,7 +78,7 @@ import socket
 from almasi import a
 
 
-class LifetimeProbe(a.Module):
+class LifetimeProbe(a.Singleton):
 
 	def echo(self, name: str, arguments: list[str]):
 		print(name, arguments)

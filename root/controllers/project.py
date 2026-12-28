@@ -6,14 +6,14 @@
 #
 # RESPONSIBILITY BOUNDARIES:
 # Owns: Project command arguments.
-# Delegates: Workspace, configuration and repository operations to Project.
+# Delegates: Project directory, configuration and repository operations to Project.
 # ==============================================================================
 
 import almasi
 from almasi import a
 
 
-class Project(a.Module):
+class Project(a.Singleton):
 
 	# ======================================================================
 	# PUBLIC METHODS

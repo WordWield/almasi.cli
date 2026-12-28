@@ -13,7 +13,7 @@ from almasi._libraries import _Libraries
 from almasi import a
 
 
-class Lib(a.Module):
+class Lib(a.Singleton):
 
 	_TEST_ENTRY = 'root/test.py'
 
