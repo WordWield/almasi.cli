@@ -97,7 +97,8 @@ class Cli:
 			controller_name == 'platform' and method_name == 'start'
 		) else None
 
-		if controller_name in self._APPLICATIONS and method_name == 'start':
+		# Preserve application identity for both Project lifecycle commands.
+		if controller_name in self._APPLICATIONS and method_name in ('start', 'stop'):
 			getattr(almasi, controller_name).extend('cli')
 
 		previous = signal.signal(signal.SIGTERM, signal.default_int_handler)

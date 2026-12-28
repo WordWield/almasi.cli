@@ -11,6 +11,7 @@
 
 import errno
 import os
+import runpy
 import signal
 import socket
 import subprocess
@@ -111,6 +112,26 @@ class TestCli(cli.Tester):
 		):
 			await controller.stop(name)
 			stopped.assert_awaited_once_with(name)
+
+		entry       = os.path.join(os.path.dirname(cli.join()), 'main.py')
+		path_exists = os.path.exists
+		with (
+			patch.object(type(a), '__app__', None),
+			patch.object(almasi.project, 'extend',
+				side_effect=lambda value: setattr(type(a), '__app__', project_cli)) as extended,
+			patch.object(controller, '_stop_container', AsyncMock()) as stopped,
+			patch('os.path.exists', side_effect=lambda path: path == '/.dockerenv' or path_exists(path)),
+			patch.object(sys, 'argv', [entry, 'project', 'stop', name])
+		):
+			try:
+				runpy.run_path(entry, run_name='__main__')
+			except SystemExit as error:
+				assert error.code == 1
+			else:
+				assert False, 'Project stop command did not reject Engine access'
+
+			extended.assert_called_once_with('cli')
+			stopped.assert_not_awaited()
 
 	# Recover only an owned native name conflict and preserve a vanished conflict.
 	# ----------------------------------------------------------------------
