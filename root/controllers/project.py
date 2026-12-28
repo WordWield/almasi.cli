@@ -290,12 +290,16 @@ class Project(a.Singleton):
 		container without a URL, or provision one with an assigned URL. Native
 		readiness is awaited and the actual assigned URL is returned to Platform.'''
 
-		if self.__app__ is almasi.project:
-			return await almasi.project.start(name, url, host, port)
-		if self.__app__ is not almasi.platform:
-			raise RuntimeError('Native Project lifecycle requires the active Platform application')
+		application = self.__app__
+		if isinstance(application, type(almasi.platform)):
+			result = await self._start_container(name, url, host, port)
+		else:
+			if isinstance(application, type(almasi.project)):
+				result = await almasi.project.start(name, url, host, port)
+			else:
+				raise RuntimeError('Native Project lifecycle requires the active Platform application')
 
-		return await self._start_container(name, url, host, port)
+		return result
 
 	# Stop the native Project and release its owned network without deleting data.
 	# ----------------------------------------------------------------------
@@ -305,7 +309,12 @@ class Project(a.Singleton):
 	) -> None:
 		'''Remove a managed Project container and its owned network, preserving data.'''
 
-		if self.__app__ is almasi.project and os.path.exists('/.dockerenv'):
+		application = self.__app__
+		is_project = (
+			isinstance(application, type(almasi.project))
+			and not isinstance(application, type(almasi.platform))
+		)
+		if not (is_project and os.path.exists('/.dockerenv')):
+			await self._stop_container(name)
+		else:
 			raise RuntimeError('Project applications cannot control Docker Engine')
-
-		await self._stop_container(name)

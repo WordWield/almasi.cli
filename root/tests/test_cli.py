@@ -70,6 +70,48 @@ class TestCli(cli.Tester):
 		assert result.returncode == 0, result.stderr
 		assert '{start,tail}' in result.stdout
 
+	# Preserve Project and Platform ownership through the CLI application extension.
+	# ----------------------------------------------------------------------
+	@classmethod
+	async def test_project_start_context(cls):
+		controller = cli.controllers.Project
+		name = 'alice.demo'
+		url = 'http://alice-demo.localhost/'
+		platform_cli = almasi.platform.extend('cli')
+		project_cli = almasi.project.extend('cli')
+
+		with (
+			patch.object(type(a), '__app__', platform_cli),
+			patch.object(controller, '_start_container', AsyncMock(return_value=url)) as started
+		):
+			assert await controller.start(name, url) == url
+			started.assert_awaited_once_with(name, url, None, None)
+
+		with (
+			patch.object(type(a), '__app__', project_cli),
+			patch.object(almasi.project, 'start', AsyncMock(return_value=None)) as started
+		):
+			assert await controller.start(name, url) is None
+			started.assert_awaited_once_with(name, url, None, None)
+
+		with (
+			patch.object(type(a), '__app__', project_cli),
+			patch('os.path.exists', return_value=True)
+		):
+			try:
+				await controller.stop(name)
+			except RuntimeError as error:
+				assert str(error) == 'Project applications cannot control Docker Engine'
+			else:
+				assert False, 'Project application was allowed to control Docker Engine'
+
+		with (
+			patch.object(type(a), '__app__', platform_cli),
+			patch.object(controller, '_stop_container', AsyncMock()) as stopped
+		):
+			await controller.stop(name)
+			stopped.assert_awaited_once_with(name)
+
 	# Recover only an owned native name conflict and preserve a vanished conflict.
 	# ----------------------------------------------------------------------
 	@classmethod
