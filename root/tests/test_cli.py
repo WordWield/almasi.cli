@@ -185,6 +185,61 @@ class TestCli(cli.Tester):
 				assert container.start.await_count == 0
 				assert existing.start.await_count == (1 if recovered is not None else 0)
 
+	# Observe only the identified competing Project, without activating its preparation.
+	# ----------------------------------------------------------------------
+	@classmethod
+	async def test_project_waits_for_native_preparation(cls):
+		controller = cli.controllers.Project
+		identity   = 'alice.probe'
+		identifier = 'a' * 64
+		network_id = 'b' * 64
+		url        = 'https://probe.example.com'
+		labels     = {'almasi.platform.project': identity}
+		created    = {'State': {'Status': 'created', 'Running': False}}
+		running    = {
+			'State': {'Status': 'running', 'Running': True, 'StartedAt': 'generation-one'},
+			'NetworkSettings': {'Networks': {'almasi-project-' + identity: {'NetworkID': network_id}}},
+			'HostConfig': {'NetworkMode': network_id},
+			'Config': {'Cmd': [identity, url, '0.0.0.0', '80']}
+		}
+
+		container = Mock(id=identifier, start=AsyncMock())
+		docker    = Mock(Container=Mock(get=AsyncMock(return_value=container)))
+		constants = Mock(START_TIMEOUT=5, REQUEST_TIMEOUT=1)
+		platform  = Mock(Constants=constants)
+
+		with (
+			patch.object(almasi, 'platform', platform, create=True),
+			patch.object(almasi, 'docker', docker, create=True),
+			patch.object(controller, '_POLL_INTERVAL', 0.01),
+			patch.object(controller, '_inspect_container', side_effect=[None, created, running, running]) as inspected
+		):
+			assert await controller._start_existing(identifier, identity, network_id) == url
+			assert inspected.call_count == 4
+			assert all(call.args == (identifier, 1) for call in inspected.call_args_list)
+			docker.Container.get.assert_awaited_once_with(identifier, labels=labels)
+			container.start.assert_awaited_once()
+
+		container.start.reset_mock()
+		docker.Container.get.reset_mock()
+		constants.START_TIMEOUT = 0.05
+
+		with (
+			patch.object(almasi, 'platform', platform, create=True),
+			patch.object(almasi, 'docker', docker, create=True),
+			patch.object(controller, '_POLL_INTERVAL', 0.01),
+			patch.object(controller, '_inspect_container', return_value=created)
+		):
+			try:
+				await controller._start_existing(identifier, identity, network_id)
+			except FileExistsError as error:
+				assert isinstance(error.__cause__, TimeoutError)
+			else:
+				assert False, 'Incomplete native preparation must not be started or replaced'
+
+			docker.Container.get.assert_not_awaited()
+			container.start.assert_not_awaited()
+
 	# Verify finite and returned-Future commands through actual process termination.
 	# ----------------------------------------------------------------------
 	@classmethod
