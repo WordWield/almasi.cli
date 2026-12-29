@@ -11,6 +11,7 @@
 
 import asyncio
 import os
+import re
 from contextlib import closing
 
 import docker as docker_sdk
@@ -28,6 +29,8 @@ class Project(a.Singleton):
 	_INGRESS_LABEL = 'almasi.platform.ingress'
 	_PREFIX = 'almasi-project-'
 	_DRIVER = 'bridge'
+	_CONFLICT_ID = re.compile(r' by container "([a-f0-9]{64})"')  # Exact competing native identity.
+	_POLL_INTERVAL = 1  # Observe native preparation without taking over its lifetime.
 	_CAP_DROP = ['NET_RAW']
 	_PROJECT_SOURCE = 'https://github.com/{}/almasi.project'
 	_LIBRARY_ENVIRONMENT_PREFIXES = (
@@ -137,32 +140,51 @@ class Project(a.Singleton):
 
 		return network_id
 
-	# Start only the exact running generation with its original isolated network.
+	# Observe a competing preparation and acquire only its exact running generation.
 	# ----------------------------------------------------------------------
-	async def _start_existing(self, container, identity, network_id):
+	async def _start_existing(self, identifier, identity, network_id):
 		constants = almasi.platform.Constants
-		state = await a.run_in_thread(self._inspect_container, container.id, constants.REQUEST_TIMEOUT)
-
-		if state is None or not state['State']['Running']:
-			raise RuntimeError('Project container is not running')
-
-		network_name = self._PREFIX + identity
-		networks     = state['NetworkSettings']['Networks'] or {}
-		network      = networks.get(network_name)
-
-		if (set(networks) != {network_name} or network is None
-				or network['NetworkID'] != network_id or state['HostConfig']['NetworkMode'] != network_id):
-			raise RuntimeError('Project container is not isolated')
+		labels    = {self._PROJECT_LABEL: identity}
+		state     = None
 
 		try:
-			_, url, _, _ = state['Config']['Cmd'][-4:]
-		except (IndexError, TypeError, ValueError):
-			raise RuntimeError('Project container command is invalid') from None
+			async with asyncio.timeout(constants.START_TIMEOUT):
+				state = await a.run_in_thread(self._inspect_container, identifier, constants.REQUEST_TIMEOUT)
+				while state is None or state['State']['Status'] == 'created':
+					await a.sleep(self._POLL_INTERVAL)
+					state = await a.run_in_thread(self._inspect_container, identifier, constants.REQUEST_TIMEOUT)
 
-		async with asyncio.timeout(constants.START_TIMEOUT):
-			await container.start()
+				if state['State']['Running']:
+					container = await almasi.docker.Container.get(identifier, labels=labels)
+					current   = await a.run_in_thread(self._inspect_container, identifier, constants.REQUEST_TIMEOUT)
+					if (container is not None and current is not None and current['State']['Running']
+							and current['State']['StartedAt'] == state['State']['StartedAt']):
+						network_name = self._PREFIX + identity
+						networks     = current['NetworkSettings']['Networks'] or {}
+						network      = networks.get(network_name)
 
-		return url
+						if (set(networks) == {network_name} and network is not None
+								and network['NetworkID'] == network_id
+								and current['HostConfig']['NetworkMode'] == network_id):
+							try:
+								_, result, _, _ = current['Config']['Cmd'][-4:]
+							except (IndexError, TypeError, ValueError):
+								raise RuntimeError('Project container command is invalid') from None
+
+							await container.start()
+						else:
+							raise RuntimeError('Project container is not isolated')
+					else:
+						raise FileExistsError('Competing Project execution changed')
+				else:
+					raise RuntimeError('Project container is not running')
+		except TimeoutError as error:
+			if state is None or state['State']['Status'] == 'created':
+				raise FileExistsError('Project preparation did not finish') from error
+			else:
+				raise
+
+		return result
 
 	# Provision a repository-backed Project and wait for its native health.
 	# ----------------------------------------------------------------------
@@ -210,18 +232,19 @@ class Project(a.Singleton):
 		try:
 			await container.create()
 		except FileExistsError as error:
-			container = await almasi.docker.Container.get(
-				self._PREFIX + name, labels={self._PROJECT_LABEL: name}
-			)
-			if container is None:
-				raise error
+			cause = error.__cause__
+			match = self._CONFLICT_ID.search(cause.explanation or '') if isinstance(cause, APIError) else None
+			if match is not None:
+				result = await self._start_existing(match[1], name, network_id)
+			else:
+				raise
+		else:
+			async with asyncio.timeout(constants.START_TIMEOUT):
+				await container.start()
 
-			return await self._start_existing(container, name, network_id)
+			result = url
 
-		async with asyncio.timeout(constants.START_TIMEOUT):
-			await container.start()
-
-		return url
+		return result
 
 	# Start an existing Project or create one when an assigned URL is supplied.
 	# ----------------------------------------------------------------------
@@ -251,7 +274,7 @@ class Project(a.Singleton):
 
 		if container is not None:
 			try:
-				return await self._start_existing(container, name, network_id)
+				return await self._start_existing(container.id, name, network_id)
 			except (RuntimeError, TimeoutError):
 				if url is None:
 					raise
