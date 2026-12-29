@@ -143,13 +143,14 @@ class Project(a.Singleton):
 	# Observe a competing preparation and acquire only its exact running generation.
 	# ----------------------------------------------------------------------
 	async def _start_existing(self, identifier, identity, network_id):
-		constants = almasi.platform.Constants
-		labels    = {self._PROJECT_LABEL: identity}
-		state     = None
+		constants    = almasi.platform.Constants
+		labels       = {self._PROJECT_LABEL: identity}
+		is_preparing = True
 
 		try:
 			async with asyncio.timeout(constants.START_TIMEOUT):
-				state = await a.run_in_thread(self._inspect_container, identifier, constants.REQUEST_TIMEOUT)
+				state        = await a.run_in_thread(self._inspect_container, identifier, constants.REQUEST_TIMEOUT)
+				is_preparing = state is None or state['State']['Status'] == 'created'
 				while state is None or state['State']['Status'] == 'created':
 					await a.sleep(self._POLL_INTERVAL)
 					state = await a.run_in_thread(self._inspect_container, identifier, constants.REQUEST_TIMEOUT)
@@ -179,8 +180,8 @@ class Project(a.Singleton):
 				else:
 					raise RuntimeError('Project container is not running')
 		except TimeoutError as error:
-			if state is None or state['State']['Status'] == 'created':
-				raise FileExistsError('Project preparation did not finish') from error
+			if is_preparing:
+				raise FileExistsError('Competing Project did not become ready') from error
 			else:
 				raise
 

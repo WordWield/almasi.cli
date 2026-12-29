@@ -240,6 +240,22 @@ class TestCli(cli.Tester):
 			docker.Container.get.assert_not_awaited()
 			container.start.assert_not_awaited()
 
+		constants.START_TIMEOUT = 5
+		container.start.side_effect = TimeoutError()
+
+		with (
+			patch.object(almasi, 'platform', platform, create=True),
+			patch.object(almasi, 'docker', docker, create=True),
+			patch.object(controller, '_POLL_INTERVAL', 0.01),
+			patch.object(controller, '_inspect_container', side_effect=[created, running, running])
+		):
+			try:
+				await controller._start_existing(identifier, identity, network_id)
+			except FileExistsError as error:
+				assert isinstance(error.__cause__, TimeoutError)
+			else:
+				assert False, 'A competing readiness timeout must not authorize replacement'
+
 	# Verify finite and returned-Future commands through actual process termination.
 	# ----------------------------------------------------------------------
 	@classmethod
