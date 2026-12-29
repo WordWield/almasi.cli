@@ -243,7 +243,7 @@ class Project(a.Singleton):
 			try:
 				async with asyncio.timeout(constants.START_TIMEOUT):
 					await container.start()
-			except (RuntimeError, TimeoutError):
+			except RuntimeError:
 				state = await a.run_in_thread(self._inspect_container, container.id, constants.REQUEST_TIMEOUT)
 				if state is not None and state['State']['Status'] == 'created':
 					await container.destroy()
