@@ -1,4 +1,4 @@
-from almasi import cli
+from almasi import docker, cli
 
 
 if __name__ == '__main__':

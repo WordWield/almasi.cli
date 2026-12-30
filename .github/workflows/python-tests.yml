@@ -58,6 +58,9 @@ jobs:
           echo "ALMASI_TEST_WORK=$work" >> "$GITHUB_ENV"
           trap 'rm -rf -- "$work"' EXIT
           mkdir -p "$work/tmp" "$work/libraries/almasi.cli"
+          git clone --quiet https://github.com/WordWield/almasi.docker.git "$work/libraries/almasi.docker"
+          git -C "$work/libraries/almasi.docker" checkout --detach 0f2e10c3d23b1576104ed273bf830f0799ca40b2
+          rm -rf "$work/libraries/almasi.docker/.git"
           export TMPDIR="$work/tmp"
           export ALMASI_PATH="$work/libraries"
           "python$PYTHON_VERSION" -m venv "$work/venv"
