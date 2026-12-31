@@ -35,10 +35,6 @@ class Project(a.Singleton):
 	_CONFLICT_ID = re.compile(r' by container "([a-f0-9]{64})"')  # Exact competing native identity.
 	_CAP_DROP = ['NET_RAW']
 
-	_LIBRARY_ENVIRONMENT_PREFIXES = (
-		'GH_TOKEN', 'GH_PROMPT_DISABLED', 'GIT_CONFIG_', 'GIT_TERMINAL_PROMPT'
-	)
-
 	# ======================================================================
 	# PRIVATE METHODS
 	# ======================================================================
@@ -189,10 +185,9 @@ class Project(a.Singleton):
 
 		host = host or constants.PROJECT_LISTENER_HOST
 		port = port or constants.PROJECT_PORT.split('/')[0]
-		environment = {
-			key: value for key, value in os.environ.items()
-			if key.startswith(self._LIBRARY_ENVIRONMENT_PREFIXES)
-		}
+		environment = dict(cli.runtime['ENVIRONMENT'])
+		if 'GH_TOKEN' in os.environ:
+			environment['GH_TOKEN'] = os.environ['GH_TOKEN']
 
 		image = await a.Image.get(cli.runtime['IMAGE']) or await a.Image.pull(
 			cli.runtime['IMAGE'], auth_config=cli.runtime['IMAGE_AUTH'])
@@ -201,7 +196,7 @@ class Project(a.Singleton):
 			entrypoint = cli.runtime['ENTRYPOINT'],
 			command = ['almasi', 'project', 'start', name, url, host, port],
 			working_dir = constants.RUNTIME_ROOT,
-			environment = {**environment, **cli.runtime['ENVIRONMENT']},
+			environment = environment,
 			network = network_id,
 			cap_drop = self._CAP_DROP,
 			labels = {self._PROJECT_LABEL: name, **almasi.platform.services.Traefik.get_labels(url)},

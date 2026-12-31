@@ -38,15 +38,6 @@ class Platform(a.Singleton):
 		'host = socket.gethostbyname(socket.gethostname()); '
 		'assert isinstance(json.load(urllib.request.urlopen(f"http://{host}:{sys.argv[1]}/api")), dict)'
 	)
-	_GIT_ENVIRONMENT = {  # Native Git authenticates private library reads through the existing gh helper.
-		'GIT_CONFIG_COUNT'   : '2',
-		'GIT_CONFIG_KEY_0'   : 'credential.https://github.com.helper',
-		'GIT_CONFIG_VALUE_0' : '',
-		'GIT_CONFIG_KEY_1'   : 'credential.https://github.com.helper',
-		'GIT_CONFIG_VALUE_1' : '!gh auth git-credential',
-		'GIT_TERMINAL_PROMPT': '0',
-		'GH_PROMPT_DISABLED' : '1'
-	}
 
 	# ======================================================================
 	# PRIVATE METHODS
@@ -75,7 +66,7 @@ class Platform(a.Singleton):
 					entrypoint  = cli.runtime['ENTRYPOINT'],
 					command     = self._COMMAND,
 					working_dir = root,
-					environment = {**cli.runtime['ENVIRONMENT'], **self._GIT_ENVIRONMENT, 'HOME': home,
+					environment = {**cli.runtime['ENVIRONMENT'], 'HOME': home,
 						'GH_TOKEN': token},
 					volumes     = {
 						directory: {'bind': directory, 'mode': 'rw'},
