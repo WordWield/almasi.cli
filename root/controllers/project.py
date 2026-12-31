@@ -203,7 +203,7 @@ class Project(a.Singleton):
 		image = await a.Image.get(cli.runtime['IMAGE']) or await a.Image.pull(
 			cli.runtime['IMAGE'], auth_config=cli.runtime['IMAGE_AUTH'])
 		container = a.Container(
-			self._PREFIX + name, image,
+			name.replace('.', '_').replace('-', '_'), image,
 			entrypoint = cli.runtime['ENTRYPOINT'],
 			command = ['almasi', 'project', 'start', name, url, host, port],
 			working_dir = constants.RUNTIME_ROOT,
@@ -271,7 +271,7 @@ class Project(a.Singleton):
 			raise FileNotFoundError(name)
 
 		container = await a.Container.get(
-			self._PREFIX + name, labels={self._PROJECT_LABEL: name}
+			name.replace('.', '_').replace('-', '_'), labels={self._PROJECT_LABEL: name}
 		)
 		if container is None and url is None:
 			raise FileNotFoundError(name)
@@ -297,7 +297,7 @@ class Project(a.Singleton):
 	# ----------------------------------------------------------------------
 	async def _stop_container(self, name):
 		container = await a.Container.get(
-			self._PREFIX + name, labels={self._PROJECT_LABEL: name}
+			name.replace('.', '_').replace('-', '_'), labels={self._PROJECT_LABEL: name}
 		)
 		if container is not None:
 			await container.destroy()
