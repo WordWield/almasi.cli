@@ -29,8 +29,10 @@ class Platform(a.Singleton):
 
 	_RUNTIME_IMAGE = 'python:3.11-bookworm'  # Official Python runtime with Git.
 	_IMAGE_AUTH    = {'username': '', 'password': ''}  # Public image without host registry credentials.
-	_RUNTIME_ENVIRONMENT = {'ALMASI_PATH': '/opt/almasi/libraries', 'PYTHONUNBUFFERED': '1'}
-	_ENTRYPOINT = [
+	_RUNTIME_ENVIRONMENT = {  # Independent in-container library cache and unbuffered logs.
+		'ALMASI_PATH': '/opt/almasi/libraries', 'PYTHONUNBUFFERED': '1'
+	}
+	_ENTRYPOINT = [  # Install the existing launcher only inside the native runtime.
 		'sh', '-ec',
 		'if ! command -v gh >/dev/null; then '
 		'apt-get update && apt-get install -y --no-install-recommends gh && rm -rf /var/lib/apt/lists/*; fi; '

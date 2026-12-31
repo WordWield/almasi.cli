@@ -34,8 +34,10 @@ class Project(a.Singleton):
 
 	_RUNTIME_IMAGE = 'python:3.11-bookworm'  # Official Python runtime with Git.
 	_IMAGE_AUTH    = {'username': '', 'password': ''}  # Public image without host registry credentials.
-	_RUNTIME_ENVIRONMENT = {'ALMASI_PATH': '/opt/almasi/libraries', 'PYTHONUNBUFFERED': '1'}
-	_ENTRYPOINT = [
+	_RUNTIME_ENVIRONMENT = {  # Independent in-container library cache and unbuffered logs.
+		'ALMASI_PATH': '/opt/almasi/libraries', 'PYTHONUNBUFFERED': '1'
+	}
+	_ENTRYPOINT = [  # Install the existing launcher only inside the native runtime.
 		'sh', '-ec',
 		'if ! command -v gh >/dev/null; then '
 		'apt-get update && apt-get install -y --no-install-recommends gh && rm -rf /var/lib/apt/lists/*; fi; '
@@ -170,8 +172,13 @@ class Project(a.Singleton):
 					except (IndexError, TypeError, ValueError):
 						raise RuntimeError('Project container command is invalid') from None
 
-					async with asyncio.timeout(constants.START_TIMEOUT):
-						await container.start()
+					try:
+						async with asyncio.timeout(constants.START_TIMEOUT):
+							await container.start()
+					except TimeoutError as error:
+						if not running:
+							raise FileExistsError('Competing Project did not become ready') from error
+						raise
 
 					if not running:
 						state    = await a.run_in_thread(self._inspect_container, container.id, constants.REQUEST_TIMEOUT)
@@ -246,8 +253,14 @@ class Project(a.Singleton):
 			else:
 				raise
 		else:
-			async with asyncio.timeout(constants.START_TIMEOUT):
-				await container.start()
+			try:
+				async with asyncio.timeout(constants.START_TIMEOUT):
+					await container.start()
+			except RuntimeError:
+				state = await a.run_in_thread(self._inspect_container, container.id, constants.REQUEST_TIMEOUT)
+				if state is not None and state['State']['Status'] == 'created':
+					await container.destroy()
+				raise
 
 			result = url
 
@@ -282,7 +295,7 @@ class Project(a.Singleton):
 		if container is not None:
 			try:
 				return await self._start_existing(container, name, network_id, is_restoring=url is None)
-			except RuntimeError:
+			except (RuntimeError, TimeoutError):
 				if url is None:
 					raise
 				await container.destroy()
