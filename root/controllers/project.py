@@ -29,6 +29,9 @@ class Project(a.Singleton):
 	_INGRESS_LABEL = 'almasi.platform.ingress'
 	_PREFIX = 'almasi-project-'
 	_DRIVER = 'bridge'
+	_GET_NETWORK    = 'get'     # Acquire an existing owned network.
+	_CREATE_NETWORK = 'create'  # Acquire or provision an owned network.
+	_REMOVE_NETWORK = 'remove'  # Retire an empty owned network.
 	_CONFLICT_ID = re.compile(r' by container "([a-f0-9]{64})"')  # Exact competing native identity.
 	_CAP_DROP = ['NET_RAW']
 
@@ -52,92 +55,83 @@ class Project(a.Singleton):
 
 		return state
 
-	# Acquire or create only the network owned by this Project and ingress.
+	# Acquire, provision or remove the owned network under one native connection.
 	# ----------------------------------------------------------------------
 	@classmethod
-	def _network(cls, name, labels, create):
+	def _manage_network(cls, name, labels, operation):
+		result = None
 		with closing(docker_sdk.from_env()) as client:
 			try:
 				network = client.networks.get(name)
 			except NotFound:
-				if not create:
-					return None
-
-				try:
-					network = client.networks.create(name, driver=cls._DRIVER, labels=labels)
-				except APIError as error:
+				network = None
+				if operation == cls._CREATE_NETWORK:
 					try:
-						network = client.networks.get(name)
-					except NotFound:
-						raise error
+						network = client.networks.create(name, driver=cls._DRIVER, labels=labels)
+					except APIError as error:
+						try:
+							network = client.networks.get(name)
+						except NotFound:
+							raise error
 
-			actual_labels = network.attrs.get('Labels') or {}
-			if network.attrs['Driver'] != cls._DRIVER or not labels.items() <= actual_labels.items():
-				raise ValueError('Project network ownership does not match')
+			if network is not None:
+				actual_labels = network.attrs.get('Labels') or {}
+				if network.attrs['Driver'] == cls._DRIVER and labels.items() <= actual_labels.items():
+					if operation == cls._REMOVE_NETWORK:
+						if not network.attrs.get('Containers'):
+							network.remove()
+						else:
+							raise RuntimeError('Project network still has attached containers')
+					else:
+						result = network.id, actual_labels
+				else:
+					raise ValueError('Project network ownership does not match')
 
-		return network.id, actual_labels
+		return result
 
-	# Remove an empty network only while its native ownership still matches.
-	# ----------------------------------------------------------------------
-	@classmethod
-	def _remove_network(cls, name, labels):
-		with closing(docker_sdk.from_env()) as client:
-			try:
-				network = client.networks.get(name)
-			except NotFound:
-				return
-
-			actual_labels = network.attrs.get('Labels') or {}
-			if network.attrs['Driver'] != cls._DRIVER or not labels.items() <= actual_labels.items():
-				raise ValueError('Project network ownership does not match')
-			if network.attrs.get('Containers'):
-				raise RuntimeError('Project network still has attached containers')
-
-			network.remove()
-
-	# Attach or release the trusted Platform and ingress from one Project network.
+	# Change trusted membership of the existing or newly provisioned Project network.
 	# ----------------------------------------------------------------------
 	async def _set_network(self, identity, is_adding, create=False):
 		name      = self._PREFIX + identity
 		root_name = almasi.platform.Constants.PROJECT_NAME
+		labels    = {self._PROJECT_LABEL: identity}
+		network   = None
+		result    = None
 
 		if is_adding:
 			ingress_name = almasi.platform.services.Traefik().name
-			labels       = {self._PROJECT_LABEL: identity, self._INGRESS_LABEL: ingress_name}
-			root = await a.Container.get(root_name, labels={self._ROOT_LABEL: root_name})
-			ingress = await a.Container.get(ingress_name, labels={self._INGRESS_LABEL: ''})
-
-			if root is None or ingress is None:
-				raise RuntimeError('Platform and Traefik must be acquired before Project activation')
-
-			network = await a.run_in_thread(self._network, name, labels, create)
-			if network is None:
-				return None
-
-			network_id, _ = network
-			await root.add_network(network_id)
-			await ingress.add_network(network_id)
+			labels[self._INGRESS_LABEL] = ingress_name
 		else:
-			network = await a.run_in_thread(self._network, name, {self._PROJECT_LABEL: identity}, False)
-			if network is None:
-				return None
+			network = await a.run_in_thread(self._manage_network, name, labels, self._GET_NETWORK)
+			if network is not None:
+				_, labels    = network
+				ingress_name = labels.get(self._INGRESS_LABEL)
+				if not ingress_name:
+					raise ValueError('Project network has no owned ingress')
 
-			network_id, labels = network
-			ingress_name = labels.get(self._INGRESS_LABEL)
-			if not ingress_name:
-				raise ValueError('Project network has no owned ingress')
-
-			root = await a.Container.get(root_name, labels={self._ROOT_LABEL: root_name})
+		if is_adding or network is not None:
+			root    = await a.Container.get(root_name, labels={self._ROOT_LABEL: root_name})
 			ingress = await a.Container.get(ingress_name, labels={self._INGRESS_LABEL: ''})
+			if is_adding:
+				if root is not None and ingress is not None:
+					operation = self._CREATE_NETWORK if create else self._GET_NETWORK
+					network = await a.run_in_thread(self._manage_network, name, labels, operation)
+				else:
+					raise RuntimeError('Platform and Traefik must be acquired before Project activation')
 
-			if root is not None:
-				await root.remove_network(network_id)
-			if ingress is not None:
-				await ingress.remove_network(network_id)
+			if network is not None:
+				result, labels = network
+				for container in (root, ingress):
+					if container is not None:
+						if is_adding:
+							await container.add_network(result)
+						else:
+							await container.remove_network(result)
 
-			await a.run_in_thread(self._remove_network, name, labels)
+				if not is_adding:
+					await a.run_in_thread(self._manage_network, name, labels, self._REMOVE_NETWORK)
 
-		return network_id
+		return result
 
 	# Validate the acquired deployment before delegating readiness to Container.
 	# ----------------------------------------------------------------------
@@ -287,9 +281,6 @@ class Project(a.Singleton):
 				if url is None:
 					raise
 				await container.destroy()
-
-		if url is None:
-			raise FileNotFoundError(name)
 
 		return await self._create_container(name, user, project_dir, url, host, port, network_id)
 
