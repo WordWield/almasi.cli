@@ -39,6 +39,17 @@ class TestCli(cli.Tester):
 	def _get_command(*arguments):
 		return [sys.executable, os.path.join(_Libraries.get_path('cli'), 'main.py'), *arguments]
 
+	# Run an asynchronous test on the native Core execution destination.
+	# ----------------------------------------------------------------------
+	@staticmethod
+	def _run_async(method, *args):
+		worker_thread = a.Thread()
+		worker_thread.start()
+		try:
+			worker_thread.run(method, *args).get_result(timeout=30)
+		finally:
+			worker_thread.stop()
+
 	# ======================================================================
 	# PUBLIC METHODS
 	# ======================================================================
@@ -76,12 +87,10 @@ class TestCli(cli.Tester):
 	# Preserve Project and Platform ownership through the CLI application extension.
 	# ----------------------------------------------------------------------
 	@classmethod
-	async def test_project_start_context(cls):
+	async def _verify_project_start_context(cls, platform_cli, project_cli):
 		controller = cli.controllers.Project
 		name = 'alice.demo'
 		url = 'http://alice-demo.localhost/'
-		platform_cli = almasi.platform.extend('cli')
-		project_cli = almasi.project.extend('cli')
 
 		with (
 			patch.object(type(a), '__app__', platform_cli),
@@ -115,30 +124,47 @@ class TestCli(cli.Tester):
 			await controller.stop(name)
 			stopped.assert_awaited_once_with(name)
 
-		entry       = os.path.join(os.path.dirname(cli.join()), 'main.py')
-		path_exists = os.path.exists
-		with (
-			patch.object(type(a), '__app__', None),
-			patch.object(almasi.project, 'extend',
-				side_effect=lambda value: setattr(type(a), '__app__', project_cli)) as extended,
-			patch.object(controller, '_stop_container', AsyncMock()) as stopped,
-			patch('os.path.exists', side_effect=lambda path: path == '/.dockerenv' or path_exists(path)),
-			patch.object(sys, 'argv', [entry, 'project', 'stop', name])
-		):
-			try:
-				runpy.run_path(entry, run_name='__main__')
-			except SystemExit as error:
-				assert error.code == 1
-			else:
-				assert False, 'Project stop command did not reject Engine access'
+	# Verify the selected application context without loading deployment libraries.
+	# ----------------------------------------------------------------------
+	@classmethod
+	def test_project_start_context(cls):
+		platform_cli = Mock()
+		project_cli  = Mock()
+		name         = 'alice.demo'
 
-			extended.assert_called_once_with('cli')
-			stopped.assert_not_awaited()
+		with patch.dict(vars(almasi), {'platform': platform_cli, 'project': project_cli}):
+			cls._run_async(cls._verify_project_start_context, platform_cli, project_cli)
+			controller = cli.controllers.Project
+			entry       = os.path.join(os.path.dirname(cli.join()), 'main.py')
+			path_exists = os.path.exists
+			with (
+				patch.object(type(a), '__app__', None),
+				patch.object(project_cli, 'extend',
+					side_effect=lambda value: setattr(type(a), '__app__', project_cli)) as extended,
+				patch.object(controller, '_stop_container', AsyncMock()) as stopped,
+				patch('os.path.exists', side_effect=lambda path: path == '/.dockerenv' or path_exists(path)),
+				patch.object(sys, 'argv', [entry, 'project', 'stop', name])
+			):
+				try:
+					runpy.run_path(entry, run_name='__main__')
+				except SystemExit as error:
+					assert error.code == 1
+				else:
+					assert False, 'Project stop command did not reject Engine access'
+
+				extended.assert_called_once_with('cli')
+				stopped.assert_not_awaited()
 
 	# Acquire the exact competing native root or propagate its original conflict.
 	# ----------------------------------------------------------------------
 	@classmethod
-	async def test_platform_create_conflict(cls):
+	def test_platform_create_conflict(cls):
+		cls._run_async(cls._verify_platform_create_conflict)
+
+	# Exercise the native conflict through the same CLI controller.
+	# ----------------------------------------------------------------------
+	@classmethod
+	async def _verify_platform_create_conflict(cls):
 		with tempfile.TemporaryDirectory() as directory:
 			constants = Mock()
 			constants.PROJECT_NAME      = 'platform-conflict'
@@ -160,9 +186,8 @@ class TestCli(cli.Tester):
 				image = Mock(get=AsyncMock(return_value='image'), pull=AsyncMock())
 
 				with (
-					patch.object(almasi, 'platform', platform, create=True),
-					patch.object(a, 'Container', container_type),
-					patch.object(a, 'Image', image),
+					patch.dict(vars(almasi), {'platform': platform}),
+					patch.dict(vars(a), {'Container': container_type, 'Image': image}),
 					patch.object(a.services.Git, 'is_valid_token', return_value=True),
 					patch.object(type(cli.controllers.Platform), '_DOCKER_MARKER', os.path.join(directory, 'absent')),
 					patch.dict(os.environ, {'HOME': directory, 'GH_TOKEN': 'test-read-token'})
@@ -189,7 +214,13 @@ class TestCli(cli.Tester):
 	# Delegate readiness for a fully provisioned native Project to its acquired Container.
 	# ----------------------------------------------------------------------
 	@classmethod
-	async def test_project_starts_native_container(cls):
+	def test_project_starts_native_container(cls):
+		cls._run_async(cls._verify_project_starts_native_container)
+
+	# Exercise startup and restoration against owned native metadata.
+	# ----------------------------------------------------------------------
+	@classmethod
+	async def _verify_project_starts_native_container(cls):
 		controller = cli.controllers.Project
 		identity   = 'alice.probe'
 		identifier = 'a' * 64
@@ -207,7 +238,7 @@ class TestCli(cli.Tester):
 		platform  = Mock(Constants=constants)
 
 		with (
-			patch.object(almasi, 'platform', platform, create=True),
+			patch.dict(vars(almasi), {'platform': platform}),
 			patch.object(controller, '_inspect_container', side_effect=[created, running]) as inspected
 		):
 			assert await controller._start_existing(container, identity, network_id) == url
@@ -218,7 +249,7 @@ class TestCli(cli.Tester):
 		container.start.reset_mock()
 
 		with (
-			patch.object(almasi, 'platform', platform, create=True),
+			patch.dict(vars(almasi), {'platform': platform}),
 			patch.object(controller, '_inspect_container', return_value=created)
 		):
 			try:
@@ -231,7 +262,7 @@ class TestCli(cli.Tester):
 		container.start.side_effect = TimeoutError()
 
 		with (
-			patch.object(almasi, 'platform', platform, create=True),
+			patch.dict(vars(almasi), {'platform': platform}),
 			patch.object(controller, '_inspect_container', return_value=created)
 		):
 			try:
