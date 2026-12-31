@@ -47,7 +47,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: WordWield/almasi.a
-          ref: 6a1db581f8ae1124f7f0d6d06021ad952a4f823b
+          ref: 1fa4de7fa32297a26624831fbbcefb287a2e2c6c
           path: core
       - name: Test the installed command entry and dispatch
         shell: bash
@@ -58,9 +58,6 @@ jobs:
           echo "ALMASI_TEST_WORK=$work" >> "$GITHUB_ENV"
           trap 'rm -rf -- "$work"' EXIT
           mkdir -p "$work/tmp" "$work/libraries/almasi.cli"
-          git clone --quiet https://github.com/WordWield/almasi.docker.git "$work/libraries/almasi.docker"
-          git -C "$work/libraries/almasi.docker" checkout --detach 0f2e10c3d23b1576104ed273bf830f0799ca40b2
-          rm -rf "$work/libraries/almasi.docker/.git"
           export TMPDIR="$work/tmp"
           export ALMASI_PATH="$work/libraries"
           "python$PYTHON_VERSION" -m venv "$work/venv"

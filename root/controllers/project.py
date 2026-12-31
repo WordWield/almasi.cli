@@ -19,7 +19,7 @@ from docker.errors import APIError, NotFound
 from docker.types import Mount
 
 import almasi
-from almasi import a
+from almasi import a, cli
 
 
 class Project(a.Singleton):
@@ -29,13 +29,11 @@ class Project(a.Singleton):
 	_INGRESS_LABEL = 'almasi.platform.ingress'
 	_PREFIX = 'almasi-project-'
 	_DRIVER = 'bridge'
+	_GET_NETWORK    = 'get'     # Acquire an existing owned network.
+	_CREATE_NETWORK = 'create'  # Acquire or provision an owned network.
+	_REMOVE_NETWORK = 'remove'  # Retire an empty owned network.
 	_CONFLICT_ID = re.compile(r' by container "([a-f0-9]{64})"')  # Exact competing native identity.
-	_POLL_INTERVAL = 1  # Observe native preparation without taking over its lifetime.
 	_CAP_DROP = ['NET_RAW']
-	_PROJECT_SOURCE = 'https://github.com/{}/almasi.project'
-	_LIBRARY_ENVIRONMENT_PREFIXES = (
-		'GH_TOKEN', 'GH_PROMPT_DISABLED', 'GIT_CONFIG_', 'GIT_TERMINAL_PROMPT'
-	)
 
 	# ======================================================================
 	# PRIVATE METHODS
@@ -53,141 +51,128 @@ class Project(a.Singleton):
 
 		return state
 
-	# Acquire or create only the network owned by this Project and ingress.
+	# Acquire, provision or remove the owned network under one native connection.
 	# ----------------------------------------------------------------------
 	@classmethod
-	def _network(cls, name, labels, create):
+	def _manage_network(cls, name, labels, operation):
+		result = None
 		with closing(docker_sdk.from_env()) as client:
 			try:
 				network = client.networks.get(name)
 			except NotFound:
-				if not create:
-					return None
-
-				try:
-					network = client.networks.create(name, driver=cls._DRIVER, labels=labels)
-				except APIError as error:
+				network = None
+				if operation == cls._CREATE_NETWORK:
 					try:
-						network = client.networks.get(name)
-					except NotFound:
-						raise error
+						network = client.networks.create(name, driver=cls._DRIVER, labels=labels)
+					except APIError as error:
+						try:
+							network = client.networks.get(name)
+						except NotFound:
+							raise error
 
-			actual_labels = network.attrs.get('Labels') or {}
-			if network.attrs['Driver'] != cls._DRIVER or not labels.items() <= actual_labels.items():
-				raise ValueError('Project network ownership does not match')
+			if network is not None:
+				actual_labels = network.attrs.get('Labels') or {}
+				if network.attrs['Driver'] == cls._DRIVER and labels.items() <= actual_labels.items():
+					if operation == cls._REMOVE_NETWORK:
+						if not network.attrs.get('Containers'):
+							network.remove()
+						else:
+							raise RuntimeError('Project network still has attached containers')
+					else:
+						result = network.id, actual_labels
+				else:
+					raise ValueError('Project network ownership does not match')
 
-		return network.id, actual_labels
+		return result
 
-	# Remove an empty network only while its native ownership still matches.
-	# ----------------------------------------------------------------------
-	@classmethod
-	def _remove_network(cls, name, labels):
-		with closing(docker_sdk.from_env()) as client:
-			try:
-				network = client.networks.get(name)
-			except NotFound:
-				return
-
-			actual_labels = network.attrs.get('Labels') or {}
-			if network.attrs['Driver'] != cls._DRIVER or not labels.items() <= actual_labels.items():
-				raise ValueError('Project network ownership does not match')
-			if network.attrs.get('Containers'):
-				raise RuntimeError('Project network still has attached containers')
-
-			network.remove()
-
-	# Attach or release the trusted Platform and ingress from one Project network.
+	# Change trusted membership of the existing or newly provisioned Project network.
 	# ----------------------------------------------------------------------
 	async def _set_network(self, identity, is_adding, create=False):
 		name      = self._PREFIX + identity
 		root_name = almasi.platform.Constants.PROJECT_NAME
+		labels    = {self._PROJECT_LABEL: identity}
+		network   = None
+		result    = None
 
 		if is_adding:
 			ingress_name = almasi.platform.services.Traefik().name
-			labels       = {self._PROJECT_LABEL: identity, self._INGRESS_LABEL: ingress_name}
-			root = await almasi.docker.Container.get(root_name, labels={self._ROOT_LABEL: root_name})
-			ingress = await almasi.docker.Container.get(ingress_name, labels={self._INGRESS_LABEL: ''})
-
-			if root is None or ingress is None:
-				raise RuntimeError('Platform and Traefik must be acquired before Project activation')
-
-			network = await a.run_in_thread(self._network, name, labels, create)
-			if network is None:
-				return None
-
-			network_id, _ = network
-			await root.add_network(network_id)
-			await ingress.add_network(network_id)
+			labels[self._INGRESS_LABEL] = ingress_name
 		else:
-			network = await a.run_in_thread(self._network, name, {self._PROJECT_LABEL: identity}, False)
-			if network is None:
-				return None
+			network = await a.run_in_thread(self._manage_network, name, labels, self._GET_NETWORK)
+			if network is not None:
+				_, labels    = network
+				ingress_name = labels.get(self._INGRESS_LABEL)
+				if not ingress_name:
+					raise ValueError('Project network has no owned ingress')
 
-			network_id, labels = network
-			ingress_name = labels.get(self._INGRESS_LABEL)
-			if not ingress_name:
-				raise ValueError('Project network has no owned ingress')
-
-			root = await almasi.docker.Container.get(root_name, labels={self._ROOT_LABEL: root_name})
-			ingress = await almasi.docker.Container.get(ingress_name, labels={self._INGRESS_LABEL: ''})
-
-			if root is not None:
-				await root.remove_network(network_id)
-			if ingress is not None:
-				await ingress.remove_network(network_id)
-
-			await a.run_in_thread(self._remove_network, name, labels)
-
-		return network_id
-
-	# Observe a competing preparation and acquire only its exact running generation.
-	# ----------------------------------------------------------------------
-	async def _start_existing(self, identifier, identity, network_id):
-		constants    = almasi.platform.Constants
-		labels       = {self._PROJECT_LABEL: identity}
-		is_preparing = True
-
-		try:
-			async with asyncio.timeout(constants.START_TIMEOUT):
-				state        = await a.run_in_thread(self._inspect_container, identifier, constants.REQUEST_TIMEOUT)
-				is_preparing = state is None or state['State']['Status'] == 'created'
-				while state is None or state['State']['Status'] == 'created':
-					await a.sleep(self._POLL_INTERVAL)
-					state = await a.run_in_thread(self._inspect_container, identifier, constants.REQUEST_TIMEOUT)
-
-				if state['State']['Running']:
-					container = await almasi.docker.Container.get(identifier, labels=labels)
-					current   = await a.run_in_thread(self._inspect_container, identifier, constants.REQUEST_TIMEOUT)
-					if (container is not None and current is not None and current['State']['Running']
-							and current['State']['StartedAt'] == state['State']['StartedAt']):
-						network_name = self._PREFIX + identity
-						networks     = current['NetworkSettings']['Networks'] or {}
-						network      = networks.get(network_name)
-
-						if (set(networks) == {network_name} and network is not None
-								and network['NetworkID'] == network_id
-								and current['HostConfig']['NetworkMode'] == network_id):
-							try:
-								_, result, _, _ = current['Config']['Cmd'][-4:]
-							except (IndexError, TypeError, ValueError):
-								raise RuntimeError('Project container command is invalid') from None
-
-							await container.start()
-						else:
-							raise RuntimeError('Project container is not isolated')
-					else:
-						raise FileExistsError('Competing Project execution changed')
+		if is_adding or network is not None:
+			root    = await a.Container.get(root_name, labels={self._ROOT_LABEL: root_name})
+			ingress = await a.Container.get(ingress_name, labels={self._INGRESS_LABEL: ''})
+			if is_adding:
+				if root is not None and ingress is not None:
+					operation = self._CREATE_NETWORK if create else self._GET_NETWORK
+					network = await a.run_in_thread(self._manage_network, name, labels, operation)
 				else:
-					raise RuntimeError('Project container is not running')
-		except TimeoutError as error:
-			if is_preparing:
-				raise FileExistsError('Competing Project did not become ready') from error
-			else:
-				raise
+					raise RuntimeError('Platform and Traefik must be acquired before Project activation')
+
+			if network is not None:
+				result, labels = network
+				for container in (root, ingress):
+					if container is not None:
+						if is_adding:
+							await container.add_network(result)
+						else:
+							await container.remove_network(result)
+
+				if not is_adding:
+					await a.run_in_thread(self._manage_network, name, labels, self._REMOVE_NETWORK)
 
 		return result
 
-	# Provision a repository-backed Project and wait for its native health.
+	# Validate the acquired deployment before delegating readiness to Container.
+	# ----------------------------------------------------------------------
+	async def _start_existing(self, container, identity, network_id, is_restoring=False):
+		constants = almasi.platform.Constants
+		state     = await a.run_in_thread(self._inspect_container, container.id, constants.REQUEST_TIMEOUT)
+
+		if state is not None:
+			running = state['State']['Running']
+			if running or (not is_restoring and state['State']['Status'] == 'created'):
+				network_name = self._PREFIX + identity
+				networks     = state['NetworkSettings']['Networks'] or {}
+				network      = networks.get(network_name)
+
+				if (state['HostConfig']['NetworkMode'] == network_id and set(networks) <= {network_name}
+						and (network is None or network['NetworkID'] in ('', network_id))
+						and (not running or network is not None and network['NetworkID'] == network_id)):
+					try:
+						_, result, _, _ = state['Config']['Cmd'][-4:]
+					except (IndexError, TypeError, ValueError):
+						raise RuntimeError('Project container command is invalid') from None
+
+					try:
+						async with asyncio.timeout(constants.START_TIMEOUT):
+							await container.start()
+					except TimeoutError as error:
+						if not running:
+							raise FileExistsError('Competing Project did not become ready') from error
+						raise
+
+					if not running:
+						state    = await a.run_in_thread(self._inspect_container, container.id, constants.REQUEST_TIMEOUT)
+						networks = state['NetworkSettings']['Networks'] if state is not None else {}
+						if set(networks) != {network_name} or networks[network_name]['NetworkID'] != network_id:
+							raise RuntimeError('Project container is not isolated')
+				else:
+					raise RuntimeError('Project container is not isolated')
+			else:
+				raise RuntimeError('Project container is not running')
+		else:
+			raise FileExistsError('Competing Project execution changed')
+
+		return result
+
+	# Provision an independent Project and wait for its native health.
 	# ----------------------------------------------------------------------
 	async def _create_container(self, name, user, project_dir, url, host, port, network_id):
 		constants = almasi.platform.Constants
@@ -200,14 +185,15 @@ class Project(a.Singleton):
 
 		host = host or constants.PROJECT_LISTENER_HOST
 		port = port or constants.PROJECT_PORT.split('/')[0]
-		environment = {
-			key: value for key, value in os.environ.items()
-			if key.startswith(self._LIBRARY_ENVIRONMENT_PREFIXES)
-		}
+		environment = dict(cli.runtime['ENVIRONMENT'])
+		if 'GH_TOKEN' in os.environ:
+			environment['GH_TOKEN'] = os.environ['GH_TOKEN']
 
-		container = almasi.docker.Container(
-			self._PREFIX + name,
-			self._PROJECT_SOURCE.format(constants.BUILD_OWNER),
+		image = await a.Image.get(cli.runtime['IMAGE']) or await a.Image.pull(
+			cli.runtime['IMAGE'], auth_config=cli.runtime['IMAGE_AUTH'])
+		container = a.Container(
+			name.replace('.', '_').replace('-', '_'), image,
+			entrypoint = cli.runtime['ENTRYPOINT'],
 			command = ['almasi', 'project', 'start', name, url, host, port],
 			working_dir = constants.RUNTIME_ROOT,
 			environment = environment,
@@ -236,7 +222,11 @@ class Project(a.Singleton):
 			cause = error.__cause__
 			match = self._CONFLICT_ID.search(cause.explanation or '') if isinstance(cause, APIError) else None
 			if match is not None:
-				result = await self._start_existing(match[1], name, network_id)
+				container = await a.Container.get(match[1], labels={self._PROJECT_LABEL: name})
+				if container is not None:
+					result = await self._start_existing(container, name, network_id)
+				else:
+					raise error
 			else:
 				raise
 		else:
@@ -247,7 +237,6 @@ class Project(a.Singleton):
 				state = await a.run_in_thread(self._inspect_container, container.id, constants.REQUEST_TIMEOUT)
 				if state is not None and state['State']['Status'] == 'created':
 					await container.destroy()
-
 				raise
 
 			result = url
@@ -270,8 +259,8 @@ class Project(a.Singleton):
 		if not os.path.isdir(project_dir):
 			raise FileNotFoundError(name)
 
-		container = await almasi.docker.Container.get(
-			self._PREFIX + name, labels={self._PROJECT_LABEL: name}
+		container = await a.Container.get(
+			name.replace('.', '_').replace('-', '_'), labels={self._PROJECT_LABEL: name}
 		)
 		if container is None and url is None:
 			raise FileNotFoundError(name)
@@ -282,22 +271,19 @@ class Project(a.Singleton):
 
 		if container is not None:
 			try:
-				return await self._start_existing(container.id, name, network_id)
+				return await self._start_existing(container, name, network_id, is_restoring=url is None)
 			except (RuntimeError, TimeoutError):
 				if url is None:
 					raise
 				await container.destroy()
-
-		if url is None:
-			raise FileNotFoundError(name)
 
 		return await self._create_container(name, user, project_dir, url, host, port, network_id)
 
 	# Remove the acquired Project and its now-empty owned network.
 	# ----------------------------------------------------------------------
 	async def _stop_container(self, name):
-		container = await almasi.docker.Container.get(
-			self._PREFIX + name, labels={self._PROJECT_LABEL: name}
+		container = await a.Container.get(
+			name.replace('.', '_').replace('-', '_'), labels={self._PROJECT_LABEL: name}
 		)
 		if container is not None:
 			await container.destroy()

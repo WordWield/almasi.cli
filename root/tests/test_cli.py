@@ -20,6 +20,8 @@ import tempfile
 import time
 from unittest.mock import AsyncMock, Mock, patch
 
+from docker.errors import APIError
+
 import almasi
 from almasi            import a, cli
 from almasi._libraries import _Libraries
@@ -36,6 +38,17 @@ class TestCli(cli.Tester):
 	@staticmethod
 	def _get_command(*arguments):
 		return [sys.executable, os.path.join(_Libraries.get_path('cli'), 'main.py'), *arguments]
+
+	# Run an asynchronous test on the native Core execution destination.
+	# ----------------------------------------------------------------------
+	@staticmethod
+	def _run_async(method, *args):
+		worker_thread = a.Thread()
+		worker_thread.start()
+		try:
+			worker_thread.run(method, *args).get_result(timeout=30)
+		finally:
+			worker_thread.stop()
 
 	# ======================================================================
 	# PUBLIC METHODS
@@ -74,12 +87,10 @@ class TestCli(cli.Tester):
 	# Preserve Project and Platform ownership through the CLI application extension.
 	# ----------------------------------------------------------------------
 	@classmethod
-	async def test_project_start_context(cls):
+	async def _verify_project_start_context(cls, platform_cli, project_cli):
 		controller = cli.controllers.Project
 		name = 'alice.demo'
 		url = 'http://alice-demo.localhost/'
-		platform_cli = almasi.platform.extend('cli')
-		project_cli = almasi.project.extend('cli')
 
 		with (
 			patch.object(type(a), '__app__', platform_cli),
@@ -113,55 +124,70 @@ class TestCli(cli.Tester):
 			await controller.stop(name)
 			stopped.assert_awaited_once_with(name)
 
-		entry       = os.path.join(os.path.dirname(cli.join()), 'main.py')
-		path_exists = os.path.exists
-		with (
-			patch.object(type(a), '__app__', None),
-			patch.object(almasi.project, 'extend',
-				side_effect=lambda value: setattr(type(a), '__app__', project_cli)) as extended,
-			patch.object(controller, '_stop_container', AsyncMock()) as stopped,
-			patch('os.path.exists', side_effect=lambda path: path == '/.dockerenv' or path_exists(path)),
-			patch.object(sys, 'argv', [entry, 'project', 'stop', name])
-		):
-			try:
-				runpy.run_path(entry, run_name='__main__')
-			except SystemExit as error:
-				assert error.code == 1
-			else:
-				assert False, 'Project stop command did not reject Engine access'
-
-			extended.assert_called_once_with('cli')
-			stopped.assert_not_awaited()
-
-	# Recover only an owned native name conflict and preserve a vanished conflict.
+	# Verify the selected application context without loading deployment libraries.
 	# ----------------------------------------------------------------------
 	@classmethod
-	async def test_platform_create_conflict(cls):
+	def test_project_start_context(cls):
+		platform_cli = Mock()
+		project_cli  = Mock()
+		name         = 'alice.demo'
+
+		with patch.dict(vars(almasi), {'platform': platform_cli, 'project': project_cli}):
+			cls._run_async(cls._verify_project_start_context, platform_cli, project_cli)
+			controller = cli.controllers.Project
+			entry       = os.path.join(os.path.dirname(cli.join()), 'main.py')
+			path_exists = os.path.exists
+			with (
+				patch.object(type(a), '__app__', None),
+				patch.object(project_cli, 'extend',
+					side_effect=lambda value: setattr(type(a), '__app__', project_cli)) as extended,
+				patch.object(controller, '_stop_container', AsyncMock()) as stopped,
+				patch('os.path.exists', side_effect=lambda path: path == '/.dockerenv' or path_exists(path)),
+				patch.object(sys, 'argv', [entry, 'project', 'stop', name])
+			):
+				try:
+					runpy.run_path(entry, run_name='__main__')
+				except SystemExit as error:
+					assert error.code == 1
+				else:
+					assert False, 'Project stop command did not reject Engine access'
+
+				extended.assert_called_once_with('cli')
+				stopped.assert_not_awaited()
+
+	# Acquire the exact competing native root or propagate its original conflict.
+	# ----------------------------------------------------------------------
+	@classmethod
+	def test_platform_create_conflict(cls):
+		cls._run_async(cls._verify_platform_create_conflict)
+
+	# Exercise the native conflict through the same CLI controller.
+	# ----------------------------------------------------------------------
+	@classmethod
+	async def _verify_platform_create_conflict(cls):
 		with tempfile.TemporaryDirectory() as directory:
 			constants = Mock()
 			constants.PROJECT_NAME      = 'platform-conflict'
 			constants.PROJECT_DIRECTORY = directory
-			constants.BUILD_OWNER       = 'WordWield'
 			constants.PORT              = 8080
-			constants.read.return_value  = {'PORT': '8080'}
+			constants.read.return_value = {'PORT': '8080'}
 			platform = Mock(Constants=constants)
 			labels = {'almasi.platform.root': constants.PROJECT_NAME}
+			identifier = 'a' * 64
 
 			for should_recover in (True, False):
-				existing = Mock()
-				existing.start = AsyncMock()
+				existing = Mock(start=AsyncMock())
 				recovered = existing if should_recover else None
 				error = FileExistsError('Native container name conflict')
-				container = Mock()
-				container.create = AsyncMock(side_effect=error)
-				container.start  = AsyncMock()
+				error.__cause__ = APIError('Native conflict', explanation=f' by container "{identifier}"')
+				container = Mock(create=AsyncMock(side_effect=error), start=AsyncMock())
 				container_type = Mock(return_value=container)
 				container_type.get = AsyncMock(side_effect=[None, recovered])
-				docker = Mock(Container=container_type)
+				image = Mock(get=AsyncMock(return_value='image'), pull=AsyncMock())
 
 				with (
-					patch.object(almasi, 'platform', platform, create=True),
-					patch.object(almasi, 'docker', docker, create=True),
+					patch.dict(vars(almasi), {'platform': platform}),
+					patch.dict(vars(a), {'Container': container_type, 'Image': image}),
 					patch.object(a.services.Git, 'is_valid_token', return_value=True),
 					patch.object(type(cli.controllers.Platform), '_DOCKER_MARKER', os.path.join(directory, 'absent')),
 					patch.dict(os.environ, {'HOME': directory, 'GH_TOKEN': 'test-read-token'})
@@ -176,81 +202,71 @@ class TestCli(cli.Tester):
 						else:
 							assert False, 'Missing native container hid the original conflict'
 
-				assert container_type.get.await_count == 2
-				assert all(
-					call.args == (constants.PROJECT_NAME,) and call.kwargs == {'labels': labels}
-					for call in container_type.get.await_args_list
-				)
-				assert container.create.await_count == 1
-				assert container.start.await_count == 0
+				assert [call.args for call in container_type.get.await_args_list] == [
+					(constants.PROJECT_NAME,), (identifier,)
+				]
+				assert all(call.kwargs == {'labels': labels} for call in container_type.get.await_args_list)
+				container.create.assert_awaited_once()
+				container.start.assert_not_awaited()
+				image.pull.assert_not_awaited()
 				assert existing.start.await_count == (1 if recovered is not None else 0)
 
-	# Observe only the identified competing Project, without activating its preparation.
+	# Delegate readiness for a fully provisioned native Project to its acquired Container.
 	# ----------------------------------------------------------------------
 	@classmethod
-	async def test_project_waits_for_native_preparation(cls):
+	def test_project_starts_native_container(cls):
+		cls._run_async(cls._verify_project_starts_native_container)
+
+	# Exercise startup and restoration against owned native metadata.
+	# ----------------------------------------------------------------------
+	@classmethod
+	async def _verify_project_starts_native_container(cls):
 		controller = cli.controllers.Project
 		identity   = 'alice.probe'
 		identifier = 'a' * 64
 		network_id = 'b' * 64
 		url        = 'https://probe.example.com'
-		labels     = {'almasi.platform.project': identity}
-		created    = {'State': {'Status': 'created', 'Running': False}}
 		running    = {
 			'State': {'Status': 'running', 'Running': True, 'StartedAt': 'generation-one'},
 			'NetworkSettings': {'Networks': {'almasi-project-' + identity: {'NetworkID': network_id}}},
 			'HostConfig': {'NetworkMode': network_id},
 			'Config': {'Cmd': [identity, url, '0.0.0.0', '80']}
 		}
-
+		created = {**running, 'State': {'Status': 'created', 'Running': False}}
 		container = Mock(id=identifier, start=AsyncMock())
-		docker    = Mock(Container=Mock(get=AsyncMock(return_value=container)))
 		constants = Mock(START_TIMEOUT=5, REQUEST_TIMEOUT=1)
 		platform  = Mock(Constants=constants)
 
 		with (
-			patch.object(almasi, 'platform', platform, create=True),
-			patch.object(almasi, 'docker', docker, create=True),
-			patch.object(controller, '_POLL_INTERVAL', 0.01),
-			patch.object(controller, '_inspect_container', side_effect=[None, created, running, running]) as inspected
+			patch.dict(vars(almasi), {'platform': platform}),
+			patch.object(controller, '_inspect_container', side_effect=[created, running]) as inspected
 		):
-			assert await controller._start_existing(identifier, identity, network_id) == url
-			assert inspected.call_count == 4
+			assert await controller._start_existing(container, identity, network_id) == url
+			assert inspected.call_count == 2
 			assert all(call.args == (identifier, 1) for call in inspected.call_args_list)
-			docker.Container.get.assert_awaited_once_with(identifier, labels=labels)
 			container.start.assert_awaited_once()
 
 		container.start.reset_mock()
-		docker.Container.get.reset_mock()
-		constants.START_TIMEOUT = 0.05
 
 		with (
-			patch.object(almasi, 'platform', platform, create=True),
-			patch.object(almasi, 'docker', docker, create=True),
-			patch.object(controller, '_POLL_INTERVAL', 0.01),
+			patch.dict(vars(almasi), {'platform': platform}),
 			patch.object(controller, '_inspect_container', return_value=created)
 		):
 			try:
-				await controller._start_existing(identifier, identity, network_id)
-			except FileExistsError as error:
-				assert isinstance(error.__cause__, TimeoutError)
+				await controller._start_existing(container, identity, network_id, is_restoring=True)
+			except RuntimeError:
+				container.start.assert_not_awaited()
 			else:
-				assert False, 'Incomplete native preparation must not be started or replaced'
+				assert False, 'Restoration must not activate a stopped container'
 
-			docker.Container.get.assert_not_awaited()
-			container.start.assert_not_awaited()
-
-		constants.START_TIMEOUT = 5
 		container.start.side_effect = TimeoutError()
 
 		with (
-			patch.object(almasi, 'platform', platform, create=True),
-			patch.object(almasi, 'docker', docker, create=True),
-			patch.object(controller, '_POLL_INTERVAL', 0.01),
-			patch.object(controller, '_inspect_container', side_effect=[created, running, running])
+			patch.dict(vars(almasi), {'platform': platform}),
+			patch.object(controller, '_inspect_container', return_value=created)
 		):
 			try:
-				await controller._start_existing(identifier, identity, network_id)
+				await controller._start_existing(container, identity, network_id)
 			except FileExistsError as error:
 				assert isinstance(error.__cause__, TimeoutError)
 			else:

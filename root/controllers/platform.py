@@ -10,12 +10,15 @@
 # ==============================================================================
 
 import os
+import re
 import socket
 import sys
 from contextlib import aclosing
 
+from docker.errors import APIError
+
 import almasi
-from almasi import a
+from almasi import a, cli
 
 
 class Platform(a.Singleton):
@@ -23,7 +26,8 @@ class Platform(a.Singleton):
 	_DOCKER_MARKER = '/.dockerenv'             # Recognize the native container execution context.
 	_ENGINE_SOCKET = '/var/run/docker.sock'   # Trusted root Engine access; never mount into Projects.
 	_OWNER_LABEL   = 'almasi.platform.root'    # Require the owned native root identity on acquisition.
-	_SOURCE        = 'https://github.com/{}/almasi.platform'  # Canonical repository source.
+
+	_CONFLICT_ID = re.compile(r' by container "([a-f0-9]{64})"')  # Exact competing native identity.
 	_COMMAND       = ['almasi', 'platform', 'start']  # Same CLI entry inside the container.
 	_STREAMS       = ('stdout', 'stderr')     # Default terminal observation channels.
 	_SYSCTLS       = {  # Prevent routing between the attached Project networks.
@@ -34,15 +38,6 @@ class Platform(a.Singleton):
 		'host = socket.gethostbyname(socket.gethostname()); '
 		'assert isinstance(json.load(urllib.request.urlopen(f"http://{host}:{sys.argv[1]}/api")), dict)'
 	)
-	_GIT_ENVIRONMENT = {  # Native Git authenticates private library reads through the existing gh helper.
-		'GIT_CONFIG_COUNT'   : '2',
-		'GIT_CONFIG_KEY_0'   : 'credential.https://github.com.helper',
-		'GIT_CONFIG_VALUE_0' : '',
-		'GIT_CONFIG_KEY_1'   : 'credential.https://github.com.helper',
-		'GIT_CONFIG_VALUE_1' : '!gh auth git-credential',
-		'GIT_TERMINAL_PROMPT': '0',
-		'GH_PROMPT_DISABLED' : '1'
-	}
 
 	# ======================================================================
 	# PRIVATE METHODS
@@ -53,7 +48,7 @@ class Platform(a.Singleton):
 	async def _start_container(self, platform):
 		name      = platform.Constants.PROJECT_NAME
 		labels    = {self._OWNER_LABEL: name}
-		container = await almasi.docker.Container.get(name, labels=labels)
+		container = await a.Container.get(name, labels=labels)
 
 		if container is None:
 			home      = os.path.realpath(os.path.expanduser('~'))
@@ -64,11 +59,15 @@ class Platform(a.Singleton):
 			token     = os.environ.get('GH_TOKEN')
 
 			if a.services.Git.is_valid_token(token) and 0 < port < 65536:
-				container = almasi.docker.Container(
-					name, self._SOURCE.format(platform.Constants.BUILD_OWNER),
+				image = await a.Image.get(cli.runtime['IMAGE']) or await a.Image.pull(
+					cli.runtime['IMAGE'], auth_config=cli.runtime['IMAGE_AUTH'])
+				container = a.Container(
+					name, image,
+					entrypoint  = cli.runtime['ENTRYPOINT'],
 					command     = self._COMMAND,
 					working_dir = root,
-					environment = {**self._GIT_ENVIRONMENT, 'HOME': home, 'GH_TOKEN': token},
+					environment = {**cli.runtime['ENVIRONMENT'], 'HOME': home,
+						'GH_TOKEN': token},
 					volumes     = {
 						directory: {'bind': directory, 'mode': 'rw'},
 						self._ENGINE_SOCKET: {'bind': self._ENGINE_SOCKET, 'mode': 'rw'}
@@ -85,17 +84,20 @@ class Platform(a.Singleton):
 				try:
 					await container.create()
 				except FileExistsError as error:
-					container = await almasi.docker.Container.get(name, labels=labels)
-					if container is not None:
-						await container.start()
+					cause = error.__cause__
+					match = self._CONFLICT_ID.search(cause.explanation or '') if isinstance(cause, APIError) else None
+
+					if match is not None:
+						container = await a.Container.get(match[1], labels=labels)
+						if container is None:
+							raise error
 					else:
-						raise error
-				else:
-					await container.start()
+						raise
+
 			else:
 				raise ValueError('Provide the approved read-only GH_TOKEN and a fixed Platform port')
-		else:
-			await container.start()
+
+		await container.start()
 
 	# ======================================================================
 	# PUBLIC METHODS
@@ -126,7 +128,7 @@ class Platform(a.Singleton):
 		'Follow Platform logs; Ctrl+C ends observation only.'
 
 		name      = almasi.platform.Constants.PROJECT_NAME
-		container = await almasi.docker.Container.get(name, labels={self._OWNER_LABEL: name})
+		container = await a.Container.get(name, labels={self._OWNER_LABEL: name})
 
 		if container is not None:
 			async with aclosing(container.tail(*(streams or self._STREAMS))) as output:

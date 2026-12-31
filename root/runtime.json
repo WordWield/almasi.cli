@@ -1,0 +1,24 @@
+{
+  "IMAGE": "python:3.11-bookworm",
+  "IMAGE_AUTH": {
+    "username": "",
+    "password": ""
+  },
+  "ENVIRONMENT": {
+    "ALMASI_PATH": "/opt/almasi/libraries",
+    "PYTHONUNBUFFERED": "1",
+    "GIT_CONFIG_COUNT": "2",
+    "GIT_CONFIG_KEY_0": "credential.https://github.com.helper",
+    "GIT_CONFIG_VALUE_0": "",
+    "GIT_CONFIG_KEY_1": "credential.https://github.com.helper",
+    "GIT_CONFIG_VALUE_1": "!gh auth git-credential",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GH_PROMPT_DISABLED": "1"
+  },
+  "ENTRYPOINT": [
+    "sh",
+    "-ec",
+    "if ! command -v gh >/dev/null; then apt-get update && apt-get install -y --no-install-recommends gh && rm -rf /var/lib/apt/lists/*; fi; if ! command -v almasi >/dev/null; then python -m pip install --no-cache-dir almasi; fi; exec \"$@\"",
+    "almasi"
+  ]
+}
