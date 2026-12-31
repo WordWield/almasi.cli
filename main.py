@@ -20,7 +20,7 @@ import traceback
 from functools import partial
 
 import almasi
-from almasi import a, docker, cli
+from almasi import a, cli
 
 
 class Cli:
