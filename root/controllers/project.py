@@ -222,7 +222,8 @@ class Project(a.Singleton):
 			cause = error.__cause__
 			match = self._CONFLICT_ID.search(cause.explanation or '') if isinstance(cause, APIError) else None
 			if match is not None:
-				container = await a.Container.get(match[1], labels={self._PROJECT_LABEL: name})
+				container = await a.Container.get(match[1], labels={self._PROJECT_LABEL: name},
+					timeout=constants.START_TIMEOUT)
 				if container is not None:
 					result = await self._start_existing(container, name, network_id)
 				else:

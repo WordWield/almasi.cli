@@ -88,7 +88,8 @@ class Platform(a.Singleton):
 					match = self._CONFLICT_ID.search(cause.explanation or '') if isinstance(cause, APIError) else None
 
 					if match is not None:
-						container = await a.Container.get(match[1], labels=labels)
+						container = await a.Container.get(match[1], labels=labels,
+							timeout=platform.Constants.START_TIMEOUT)
 						if container is None:
 							raise error
 					else:

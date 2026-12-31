@@ -168,6 +168,7 @@ class TestCli(cli.Tester):
 		with tempfile.TemporaryDirectory() as directory:
 			constants = Mock()
 			constants.PROJECT_NAME      = 'platform-conflict'
+			constants.START_TIMEOUT     = 120
 			constants.PROJECT_DIRECTORY = directory
 			constants.PORT              = 8080
 			constants.read.return_value = {'PORT': '8080'}
@@ -205,7 +206,9 @@ class TestCli(cli.Tester):
 				assert [call.args for call in container_type.get.await_args_list] == [
 					(constants.PROJECT_NAME,), (identifier,)
 				]
-				assert all(call.kwargs == {'labels': labels} for call in container_type.get.await_args_list)
+				assert [call.kwargs for call in container_type.get.await_args_list] == [
+					{'labels': labels}, {'labels': labels, 'timeout': constants.START_TIMEOUT}
+				]
 				container.create.assert_awaited_once()
 				container.start.assert_not_awaited()
 				image.pull.assert_not_awaited()
