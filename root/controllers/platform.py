@@ -18,7 +18,7 @@ from contextlib import aclosing
 from docker.errors import APIError
 
 import almasi
-from almasi import a
+from almasi import a, cli
 
 
 class Platform(a.Singleton):
@@ -27,19 +27,7 @@ class Platform(a.Singleton):
 	_ENGINE_SOCKET = '/var/run/docker.sock'   # Trusted root Engine access; never mount into Projects.
 	_OWNER_LABEL   = 'almasi.platform.root'    # Require the owned native root identity on acquisition.
 
-	_RUNTIME_IMAGE = 'python:3.11-bookworm'  # Official Python runtime with Git.
-	_IMAGE_AUTH    = {'username': '', 'password': ''}  # Public image without host registry credentials.
-	_RUNTIME_ENVIRONMENT = {  # Independent in-container library cache and unbuffered logs.
-		'ALMASI_PATH': '/opt/almasi/libraries', 'PYTHONUNBUFFERED': '1'
-	}
-	_ENTRYPOINT = [  # Install the existing launcher only inside the native runtime.
-		'sh', '-ec',
-		'if ! command -v gh >/dev/null; then '
-		'apt-get update && apt-get install -y --no-install-recommends gh && rm -rf /var/lib/apt/lists/*; fi; '
-		'if ! command -v almasi >/dev/null; then python -m pip install --no-cache-dir almasi; fi; '
-		'exec "$@"', 'almasi'
-	]
-	_CONFLICT_ID = re.compile(r' by container "([a-f0-9]{64})"')  # Exact competing native identity.
+_CONFLICT_ID = re.compile(r' by container "([a-f0-9]{64})"')  # Exact competing native identity.
 	_COMMAND       = ['almasi', 'platform', 'start']  # Same CLI entry inside the container.
 	_STREAMS       = ('stdout', 'stderr')     # Default terminal observation channels.
 	_SYSCTLS       = {  # Prevent routing between the attached Project networks.
@@ -80,14 +68,14 @@ class Platform(a.Singleton):
 			token     = os.environ.get('GH_TOKEN')
 
 			if a.services.Git.is_valid_token(token) and 0 < port < 65536:
-				image = await a.Image.get(self._RUNTIME_IMAGE) or await a.Image.pull(
-					self._RUNTIME_IMAGE, auth_config=self._IMAGE_AUTH)
+				image = await a.Image.get(cli.runtime['IMAGE']) or await a.Image.pull(
+					cli.runtime['IMAGE'], auth_config=cli.runtime['IMAGE_AUTH'])
 				container = a.Container(
 					name, image,
-					entrypoint  = self._ENTRYPOINT,
+					entrypoint  = cli.runtime['ENTRYPOINT'],
 					command     = self._COMMAND,
 					working_dir = root,
-					environment = {**self._RUNTIME_ENVIRONMENT, **self._GIT_ENVIRONMENT, 'HOME': home,
+					environment = {**cli.runtime['ENVIRONMENT'], **self._GIT_ENVIRONMENT, 'HOME': home,
 						'GH_TOKEN': token},
 					volumes     = {
 						directory: {'bind': directory, 'mode': 'rw'},

@@ -19,7 +19,7 @@ from docker.errors import APIError, NotFound
 from docker.types import Mount
 
 import almasi
-from almasi import a
+from almasi import a, cli
 
 
 class Project(a.Singleton):
@@ -32,19 +32,7 @@ class Project(a.Singleton):
 	_CONFLICT_ID = re.compile(r' by container "([a-f0-9]{64})"')  # Exact competing native identity.
 	_CAP_DROP = ['NET_RAW']
 
-	_RUNTIME_IMAGE = 'python:3.11-bookworm'  # Official Python runtime with Git.
-	_IMAGE_AUTH    = {'username': '', 'password': ''}  # Public image without host registry credentials.
-	_RUNTIME_ENVIRONMENT = {  # Independent in-container library cache and unbuffered logs.
-		'ALMASI_PATH': '/opt/almasi/libraries', 'PYTHONUNBUFFERED': '1'
-	}
-	_ENTRYPOINT = [  # Install the existing launcher only inside the native runtime.
-		'sh', '-ec',
-		'if ! command -v gh >/dev/null; then '
-		'apt-get update && apt-get install -y --no-install-recommends gh && rm -rf /var/lib/apt/lists/*; fi; '
-		'if ! command -v almasi >/dev/null; then python -m pip install --no-cache-dir almasi; fi; '
-		'exec "$@"', 'almasi'
-	]
-	_LIBRARY_ENVIRONMENT_PREFIXES = (
+_LIBRARY_ENVIRONMENT_PREFIXES = (
 		'GH_TOKEN', 'GH_PROMPT_DISABLED', 'GIT_CONFIG_', 'GIT_TERMINAL_PROMPT'
 	)
 
@@ -212,14 +200,14 @@ class Project(a.Singleton):
 			if key.startswith(self._LIBRARY_ENVIRONMENT_PREFIXES)
 		}
 
-		image = await a.Image.get(self._RUNTIME_IMAGE) or await a.Image.pull(
-			self._RUNTIME_IMAGE, auth_config=self._IMAGE_AUTH)
+		image = await a.Image.get(cli.runtime['IMAGE']) or await a.Image.pull(
+			cli.runtime['IMAGE'], auth_config=cli.runtime['IMAGE_AUTH'])
 		container = a.Container(
 			self._PREFIX + name, image,
-			entrypoint = self._ENTRYPOINT,
+			entrypoint = cli.runtime['ENTRYPOINT'],
 			command = ['almasi', 'project', 'start', name, url, host, port],
 			working_dir = constants.RUNTIME_ROOT,
-			environment = {**environment, **self._RUNTIME_ENVIRONMENT},
+			environment = {**environment, **cli.runtime['ENVIRONMENT']},
 			network = network_id,
 			cap_drop = self._CAP_DROP,
 			labels = {self._PROJECT_LABEL: name, **almasi.platform.services.Traefik.get_labels(url)},
