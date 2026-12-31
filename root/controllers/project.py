@@ -32,7 +32,7 @@ class Project(a.Singleton):
 	_CONFLICT_ID = re.compile(r' by container "([a-f0-9]{64})"')  # Exact competing native identity.
 	_CAP_DROP = ['NET_RAW']
 
-_LIBRARY_ENVIRONMENT_PREFIXES = (
+	_LIBRARY_ENVIRONMENT_PREFIXES = (
 		'GH_TOKEN', 'GH_PROMPT_DISABLED', 'GIT_CONFIG_', 'GIT_TERMINAL_PROMPT'
 	)
 

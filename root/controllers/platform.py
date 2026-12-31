@@ -27,7 +27,7 @@ class Platform(a.Singleton):
 	_ENGINE_SOCKET = '/var/run/docker.sock'   # Trusted root Engine access; never mount into Projects.
 	_OWNER_LABEL   = 'almasi.platform.root'    # Require the owned native root identity on acquisition.
 
-_CONFLICT_ID = re.compile(r' by container "([a-f0-9]{64})"')  # Exact competing native identity.
+	_CONFLICT_ID = re.compile(r' by container "([a-f0-9]{64})"')  # Exact competing native identity.
 	_COMMAND       = ['almasi', 'platform', 'start']  # Same CLI entry inside the container.
 	_STREAMS       = ('stdout', 'stderr')     # Default terminal observation channels.
 	_SYSCTLS       = {  # Prevent routing between the attached Project networks.
