@@ -1,0 +1,8 @@
+# Direct CLI startup findings
+
+- Existing CLI discovers controllers and binds their declared signatures. The App command reuses native process replacement and the concrete canonical entry; no Loader, O or Lifecycle change. Existing entry initialization is retained.
+- Platform native container identity, root directory, Petal repository prefix and Bus identity are coupled to the configured root identity. Accepting any name while keeping the same durable directory is unsafe. Current implementation defaults to and validates that identity. Explicit URL is forwarded; ingress template is unchanged.
+- CLI uses ip; existing internal host argument and HOST configuration key are retained to avoid an unrelated migration. App.Constants owns common default literals; Project inherits them, Platform specializes its own and managed-container defaults.
+- For C, App.register already sets external_url. Uvicorn matches the existing Protocol.address; setting the effective local mount during registration avoids changing relayed request paths. HTTP relay currently strips root_path and adds upstream base; Socket relay likewise strips the mount. Relative HTTP Proxy.request operations still need their existing upstream base composition. MCP aggregate stays /mcp; MCP SDK endpoint selection currently expects absolute endpoint keys.
+- Project starts Petals before its listener is bound. Without assigned external URL, the current empty startup URL cannot distinguish autonomous App, default Petal HTTP root and named Petal mount. Do not add another argument, Bus lookup or startup phase without owner approval. The existing URL contract needs resolution before a general path-identity migration.
+- No tests executed. Branch changes are not deployment-ready.
