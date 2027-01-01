@@ -45,8 +45,7 @@ class Platform(a.Singleton):
 
 	# Provision the trusted root with its original absolute durable paths and native Engine access.
 	# ----------------------------------------------------------------------
-	async def _start_container(self, platform):
-		name      = platform.Constants.PROJECT_NAME
+	async def _start_container(self, platform, name, url):
 		labels    = {self._OWNER_LABEL: name}
 		container = await a.Container.get(name, labels=labels)
 
@@ -64,7 +63,7 @@ class Platform(a.Singleton):
 				container = a.Container(
 					name, image,
 					entrypoint  = cli.runtime['ENTRYPOINT'],
-					command     = self._COMMAND,
+					command     = [*self._COMMAND, name, url or ''],
 					working_dir = root,
 					environment = {**cli.runtime['ENVIRONMENT'], 'HOME': home,
 						'GH_TOKEN': token},
@@ -106,17 +105,25 @@ class Platform(a.Singleton):
 
 	# Start the root application only inside Docker; otherwise start its independent native instance.
 	# ----------------------------------------------------------------------
-	async def start(self):
+	async def start(
+		self,
+		name : str = None,  # Configured root identity; omit to use Constants.
+		url  : str = None   # Optional public HTTP(S) URL.
+	):
 		'Start Platform in Docker; inside the container run the root application.'
 
 		platform = almasi.platform
+		name     = platform.Constants.PROJECT_NAME if name is None else name
 		result   = None
 
-		if os.path.isfile(self._DOCKER_MARKER):
-			result = await platform.start(platform.Constants.PROJECT_NAME,
-				host=socket.gethostbyname(socket.gethostname()))
+		if name == platform.Constants.PROJECT_NAME:
+			if os.path.isfile(self._DOCKER_MARKER):
+				result = await platform.start(name, url or None,
+					host=socket.gethostbyname(socket.gethostname()))
+			else:
+				await self._start_container(platform, name, url)
 		else:
-			await self._start_container(platform)
+			raise ValueError('Expected the configured Platform identity')
 
 		return result
 
