@@ -194,7 +194,7 @@ class Project(a.Singleton):
 		container = a.Container(
 			name.replace('.', '_').replace('-', '_'), image,
 			entrypoint = cli.runtime['ENTRYPOINT'],
-			command = ['almasi', 'project', 'start', name, url, host, port],
+			command = ['almasi', 'project', 'start', name, url, host, str(port)],
 			working_dir = constants.RUNTIME_ROOT,
 			environment = environment,
 			network = network_id,
@@ -301,7 +301,7 @@ class Project(a.Singleton):
 		self,
 		name : str,        # Full user.project identity.
 		url  : str = None, # Optional public HTTP(S) URL.
-		host : str = None, # Optional listener host.
+		ip   : str = None, # Optional listener IP.
 		port : int = None  # Optional listener port.
 	):
 		'''Inside Project, start its application. From Platform, restore an existing
@@ -310,10 +310,10 @@ class Project(a.Singleton):
 
 		application = self.__app__
 		if isinstance(application, type(almasi.platform)):
-			result = await self._start_container(name, url, host, port)
+			result = await self._start_container(name, url, ip, port)
 		else:
 			if isinstance(application, type(almasi.project)):
-				result = await almasi.project.start(name, url, host, port)
+				result = await almasi.project.start(name, url, ip, port)
 			else:
 				raise RuntimeError('Native Project lifecycle requires the active Platform application')
 
