@@ -66,7 +66,7 @@ class TestCli(cli.Tester):
 		result = subprocess.run(cls._get_command('--help'), capture_output=True, text=True, timeout=60)
 		assert result.returncode == 0, result.stderr
 		assert 'lib' in result.stdout and 'library' not in result.stdout
-		assert 'platform' in result.stdout and 'project' in result.stdout
+		assert all(name in result.stdout for name in ('platform', 'project', 'app'))
 
 		result = subprocess.run(cls._get_command('lib', '--help'), capture_output=True, text=True, timeout=60)
 		assert result.returncode == 0, result.stderr
@@ -83,6 +83,16 @@ class TestCli(cli.Tester):
 		result = subprocess.run(cls._get_command('platform', '--help'), capture_output=True, text=True, timeout=60)
 		assert result.returncode == 0, result.stderr
 		assert '{start,tail}' in result.stdout
+
+		result = subprocess.run(cls._get_command('app', 'start', '--help'), capture_output=True, text=True, timeout=60)
+		assert result.returncode == 0 and 'name' in result.stdout and 'url' in result.stdout
+
+		result = subprocess.run(cls._get_command('project', 'start', '--help'), capture_output=True, text=True, timeout=60)
+		assert result.returncode == 0 and '[ip]' in result.stdout
+
+		with patch('os.execv') as execute:
+			cli.controllers.App.start('assistant', '/assistant')
+			execute.assert_called_once_with(sys.executable, [sys.executable, 'main.py', 'assistant', '/assistant'])
 
 	# Preserve Project and Platform ownership through the CLI application extension.
 	# ----------------------------------------------------------------------
