@@ -10,6 +10,7 @@
 # ==============================================================================
 
 import argparse
+import asyncio
 import inspect
 import logging
 import os
@@ -63,11 +64,16 @@ class Cli:
 
 	# Retain a returned execution through completion and cancel it on interruption.
 	# ----------------------------------------------------------------------
-	async def _execute(self, method, values, tail, readiness):
+	async def _execute(self, method, values, readiness, application):
 		result = method(**values)
 
 		if inspect.isawaitable(result) and not isinstance(result, a.Future):
-			result = await result
+			try:
+				result = await result
+			except asyncio.CancelledError:
+				if application is not None:
+					await application.stop()
+				raise
 
 		if isinstance(result, a.Future):
 			descriptor = None
@@ -87,8 +93,6 @@ class Cli:
 
 				if result.status == a.Future.FAILED:
 					result.get_result()
-		elif tail is not None:
-			await tail([])
 
 	# ======================================================================
 	# PUBLIC METHODS
@@ -106,23 +110,23 @@ class Cli:
 		method_name     = values.pop('_command')
 		controller_name = values.pop('_controller')
 		method          = controllers[controller_name].__get_method__(method_name)
-		tail            = controllers[controller_name].tail if (
-			controller_name == 'platform' and method_name == 'start'
-		) else None
 
 		# Preserve application identity for both Project lifecycle commands.
+		application = None
 		if controller_name in self._APPLICATIONS and method_name in ('start', 'stop'):
-			getattr(almasi, controller_name).extend('cli')
+			application = getattr(almasi, controller_name)
+			application.extend('cli')
 
 		readiness = os.environ.get(self._READY_VARIABLE) if (
-			controller_name in self._APPLICATIONS and method_name == 'start'
+			application is not None and method_name == 'start'
 		) else None
 
 		previous = signal.signal(signal.SIGTERM, signal.default_int_handler)
 		thread   = a.Thread()
 
 		try:
-			lifetime_future = thread.start(partial(self._execute, method, values, tail, readiness))
+			lifetime_future = thread.start(partial(self._execute, method, values, readiness,
+				application if method_name == 'start' else None))
 
 			try:
 				lifetime_future.get_result()
