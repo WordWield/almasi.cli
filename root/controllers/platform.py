@@ -11,9 +11,12 @@
 
 import os
 import re
+import shutil
 import socket
+import subprocess
 import sys
-from contextlib import aclosing
+from contextlib   import aclosing
+from urllib.parse import urlsplit
 
 from docker.errors import APIError
 
@@ -30,6 +33,9 @@ class Platform(a.Singleton):
 	_CONFLICT_ID = re.compile(r' by container "([a-f0-9]{64})"')  # Exact competing native identity.
 	_COMMAND       = ['almasi', 'platform', 'start']  # Same CLI entry inside the container.
 	_STREAMS       = ('stdout', 'stderr')     # Default terminal observation channels.
+	_CA_DIRECTORY  = ('.secrets', 'ca')      # Private authority mount in the root container.
+	_CA_FILES      = ('rootCA.pem', 'rootCA-key.pem')  # Existing trusted mkcert authority.
+	_TLS_PACKAGES  = ('mkcert', 'openssl')   # Native issuer and certificate verification.
 	_SYSCTLS       = {  # Prevent routing between the attached Project networks.
 		'net.ipv4.ip_forward': '0', 'net.ipv6.conf.all.forwarding': '0'
 	}
@@ -53,6 +59,21 @@ class Platform(a.Singleton):
 			token     = os.environ.get('GH_TOKEN')
 
 			if a.services.Git.is_valid_token(token) and 0 < port < 65536:
+				volumes = {
+					directory: {'bind': directory, 'mode': 'rw'},
+					self._ENGINE_SOCKET: {'bind': self._ENGINE_SOCKET, 'mode': 'rw'}
+				}
+				if urlsplit(settings.get('PLATFORM_URL', platform.Constants.PLATFORM_URL)).scheme == 'https':
+					result = await a.run_in_thread(subprocess.run, ['mkcert', '-CAROOT'],
+						check=True, capture_output=True, text=True, timeout=platform.Constants.REQUEST_TIMEOUT)
+					ca = os.path.realpath(result.stdout.strip())
+
+					if result.stdout.strip() and all(os.path.isfile(os.path.join(ca, name))
+						for name in self._CA_FILES):
+						volumes[ca] = {'bind': os.path.join(root, *self._CA_DIRECTORY), 'mode': 'ro'}
+					else:
+						raise FileNotFoundError('Install a trusted local mkcert CA before starting HTTPS Platform')
+
 				image = await a.Image.get(cli.runtime['IMAGE']) or await a.Image.pull(
 					cli.runtime['IMAGE'], auth_config=cli.runtime['IMAGE_AUTH'])
 				container = a.Container(
@@ -63,10 +84,7 @@ class Platform(a.Singleton):
 					environment = {**cli.runtime['ENVIRONMENT'], 'HOME': home,
 						'GH_TOKEN': token, 'FORCE_COLOR': os.environ.get('FORCE_COLOR',
 						'1' if sys.stderr.isatty() else '0')},
-					volumes     = {
-						directory: {'bind': directory, 'mode': 'rw'},
-						self._ENGINE_SOCKET: {'bind': self._ENGINE_SOCKET, 'mode': 'rw'}
-					},
+					volumes     = volumes,
 					labels      = labels,
 					init        = True,
 					network     = 'bridge',
@@ -140,6 +158,21 @@ class Platform(a.Singleton):
 
 		if name == platform.Constants.PROJECT_NAME:
 			if os.path.isfile(self._DOCKER_MARKER):
+				root     = os.path.realpath(os.path.expanduser(platform.Constants.PROJECT_DIRECTORY))
+				settings = platform.Constants.read(os.path.join(root, '.secrets', '.env'))
+
+				if urlsplit(settings.get('PLATFORM_URL', platform.Constants.PLATFORM_URL)).scheme == 'https':
+					ca = os.path.join(root, *self._CA_DIRECTORY)
+
+					if all(os.path.isfile(os.path.join(ca, name)) for name in self._CA_FILES):
+						if not all(shutil.which(package) for package in self._TLS_PACKAGES):
+							for command in (['apt-get', 'update'],
+								['apt-get', 'install', '-y', '--no-install-recommends', *self._TLS_PACKAGES]):
+								await a.run_in_thread(subprocess.run, command, check=True,
+									timeout=platform.Constants.BUILD_TIMEOUT)
+					else:
+						raise FileNotFoundError('Trusted mkcert CA mount is missing; recreate the root container')
+
 				result = await platform.start(name, url or None,
 					host=socket.gethostbyname(socket.gethostname()))
 			else:
