@@ -1,0 +1,3 @@
+# Managed Project startup
+
+Owner-approved 2027-01-01: the existing CLI starts a managed Project with `<platform>.<user>.<project>` inside the container. Platform and CLI external Project operations keep the durable `user.project` identity; the prefix is derived from the same Platform Constants used to attach its network. The native container name, network, labels, directory, ontology, URL and repository identities do not change. CLI still accepts autonomous Project startup through the ordinary Project lifecycle. Existing containers keep their old startup command until recreated; no forced restart or migration. Deploy only after the companion Project PR #41 is available.

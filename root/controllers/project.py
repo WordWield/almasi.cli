@@ -194,7 +194,7 @@ class Project(a.Singleton):
 		container = a.Container(
 			name.replace('.', '_').replace('-', '_'), image,
 			entrypoint = cli.runtime['ENTRYPOINT'],
-			command = ['almasi', 'project', 'start', name, url, host, str(port)],
+			command = ['almasi', 'project', 'start', f'{constants.PROJECT_NAME}.{name}', url, host, str(port)],
 			working_dir = constants.RUNTIME_ROOT,
 			environment = environment,
 			network = network_id,
