@@ -181,7 +181,14 @@ class TestCli(cli.Tester):
 			constants.START_TIMEOUT     = 120
 			constants.PROJECT_DIRECTORY = directory
 			constants.PORT              = 8080
+			constants.PLATFORM_URL     = 'https://{}.localhost/'
+			constants.REQUEST_TIMEOUT  = 12
 			constants.read.return_value = {'PORT': '8080'}
+			ca = os.path.join(directory, 'authority')
+			os.mkdir(ca)
+			for name in ('rootCA.pem', 'rootCA-key.pem'):
+				with open(os.path.join(ca, name), 'w') as stream:
+					stream.write('fixture')
 			platform = Mock(Constants=constants)
 			labels = {'almasi.platform.root': constants.PROJECT_NAME}
 			identifier = 'a' * 64
@@ -201,6 +208,7 @@ class TestCli(cli.Tester):
 					patch.dict(vars(almasi), {'platform': platform}),
 					patch.dict(vars(a), {'Container': container_type, 'Image': image}),
 					patch.object(a.services.Git, 'is_valid_token', return_value=True),
+					patch.object(subprocess, 'run', return_value=Mock(stdout=ca + '\n')) as mkcert,
 					patch.object(type(cli.controllers.Platform), '_DOCKER_MARKER', os.path.join(directory, 'absent')),
 					patch.dict(os.environ, {'HOME': directory, 'GH_TOKEN': 'test-read-token'})
 				):
@@ -221,6 +229,11 @@ class TestCli(cli.Tester):
 					{'labels': labels}, {'labels': labels, 'timeout': constants.START_TIMEOUT}
 				]
 				container.create.assert_awaited_once()
+				mkcert.assert_called_once_with(['mkcert', '-CAROOT'], check=True, capture_output=True,
+					text=True, timeout=constants.REQUEST_TIMEOUT)
+				assert container_type.call_args.kwargs['volumes'][ca] == {
+					'bind': os.path.join(directory, '.secrets', 'ca'), 'mode': 'ro'
+				}
 				container.start.assert_not_awaited()
 				image.pull.assert_not_awaited()
 				assert existing.start.await_count == (1 if recovered is not None else 0)
