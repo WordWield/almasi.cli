@@ -16,7 +16,6 @@
     "GIT_TERMINAL_PROMPT": "0",
     "GH_PROMPT_DISABLED": "1"
   },
-  "DISCOVERY": ["python", "-c", "import http.client,json,socket,sys; c=http.client.HTTPConnection(sys.argv[1] or socket.gethostbyname(socket.gethostname()),int(sys.argv[2]),timeout=float(sys.argv[3])); c.request('GET','/api'); r=c.getresponse(); sys.exit(0 if r.status==200 and isinstance(json.load(r),dict) else 1)"],
   "ENTRYPOINT": [
     "sh",
     "-ec",

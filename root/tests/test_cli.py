@@ -187,7 +187,7 @@ class TestCli(cli.Tester):
 			identifier = 'a' * 64
 
 			for should_recover in (True, False):
-				existing = Mock(start=AsyncMock(), execute=AsyncMock(return_value=Mock(exit_code=0)))
+				existing = Mock(start=AsyncMock())
 				recovered = existing if should_recover else None
 				error = FileExistsError('Native container name conflict')
 				error.__cause__ = APIError('Native conflict', explanation=f' by container "{identifier}"')
@@ -246,7 +246,7 @@ class TestCli(cli.Tester):
 			'Config': {'Cmd': [f'platform.{identity}', url, '0.0.0.0', '80']}
 		}
 		created = {**running, 'State': {'Status': 'created', 'Running': False}}
-		container = Mock(id=identifier, start=AsyncMock(), execute=AsyncMock(return_value=Mock(exit_code=0)))
+		container = Mock(id=identifier, start=AsyncMock())
 		constants = Mock(START_TIMEOUT=5, REQUEST_TIMEOUT=1)
 		platform  = Mock(Constants=constants)
 
@@ -258,20 +258,7 @@ class TestCli(cli.Tester):
 			assert inspected.call_count == 2
 			assert all(call.args == (identifier, 1) for call in inspected.call_args_list)
 			container.start.assert_awaited_once()
-			container.execute.assert_awaited_once_with([*cli.runtime['DISCOVERY'], '127.0.0.1', '80', '1'])
 
-		container.execute.return_value.exit_code = 1
-		with (
-			patch.dict(vars(almasi), {'platform': platform}),
-			patch.object(controller, '_inspect_container', return_value=running)
-		):
-			try:
-				await controller._start_existing(container, identity, network_id)
-			except RuntimeError as error:
-				assert str(error) == 'Invalid Project Discovery'
-			else:
-				assert False, 'Malformed Discovery must not be admitted'
-		container.execute.return_value.exit_code = 0
 		container.start.reset_mock()
 
 		with (

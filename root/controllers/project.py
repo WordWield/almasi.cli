@@ -146,14 +146,13 @@ class Project(a.Singleton):
 						and (network is None or network['NetworkID'] in ('', network_id))
 						and (not running or network is not None and network['NetworkID'] == network_id)):
 					try:
-						_, result, _, port = state['Config']['Cmd'][-4:]
+						_, result, _, _ = state['Config']['Cmd'][-4:]
 					except (IndexError, TypeError, ValueError):
 						raise RuntimeError('Project container command is invalid') from None
 
 					try:
 						async with asyncio.timeout(constants.START_TIMEOUT):
 							await container.start()
-							await self._verify_discovery(container, port)
 					except TimeoutError as error:
 						if not running:
 							raise FileExistsError('Competing Project did not become ready') from error
@@ -227,7 +226,6 @@ class Project(a.Singleton):
 			try:
 				async with asyncio.timeout(constants.START_TIMEOUT):
 					await container.start()
-					await self._verify_discovery(container, port)
 			except RuntimeError:
 				state = await a.run_in_thread(self._inspect_container, container.id, constants.REQUEST_TIMEOUT)
 				if state is not None and state['State']['Status'] == 'created':
@@ -237,14 +235,6 @@ class Project(a.Singleton):
 			result = url
 
 		return result
-
-	# Validate the managed HTTP catalog once per acquired execution.
-	# ----------------------------------------------------------------------
-	async def _verify_discovery(self, container, port):
-		result = await container.execute([*cli.runtime['DISCOVERY'], '127.0.0.1', str(port),
-			str(almasi.platform.Constants.REQUEST_TIMEOUT)])
-		if result.exit_code != 0:
-			raise RuntimeError('Invalid Project Discovery')
 
 	# Start an existing Project or create one when an assigned URL is supplied.
 	# ----------------------------------------------------------------------
