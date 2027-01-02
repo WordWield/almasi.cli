@@ -1,0 +1,3 @@
+# Foreground lifecycle experiment
+
+Test-only branch, no production modifications. Pin current Core e26780778ac08aedbbb45340375808fa10a203bf. Compare native log-follow and attach before activation, explicit Uvicorn color without TTY, separate channels, cancellation of the existing Core tail during idle output, and actual Container Lifetime Future cancellation before/after readiness. The native foreground child uses the same Thread/cancel pattern as CLI; it is not yet a full Platform launch. Report limitations and do not select a candidate until native output and shutdown have been verified. No production deployment.
