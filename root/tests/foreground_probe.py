@@ -38,6 +38,7 @@ def stop(sig, frame):
     sys.exit(0)
 signal.signal(signal.SIGTERM, stop)
 signal.signal(signal.SIGINT, stop)
+print('FOREGROUND_HANDLER_READY', flush=True)
 time.sleep(4)
 open('/tmp/foreground-ready', 'w').close()
 print('FOREGROUND_READY', flush=True)
@@ -127,6 +128,14 @@ async def foreground(identifier):
         await container.stop()
 
 
+async def observe(identifier):
+    container = await a.Container.get(identifier, labels=LABEL)
+    async with aclosing(container.tail()) as output:
+        async for chunk in output:
+            sys.stdout.buffer.write(chunk)
+            sys.stdout.buffer.flush()
+
+
 def run_child(operation, identifier):
     worker_thread = a.Thread()
     lifetime_future = worker_thread.start(partial(operation, identifier))
@@ -149,7 +158,8 @@ def verify_foreground(phase):
             status = native.attrs['State']
             if status['Running'] and status['Health']['Status'] == (
                     'starting' if phase == 'startup-interrupt' else 'healthy'):
-                break
+                if b'FOREGROUND_HANDLER_READY' in native.logs():
+                    break
             if child.poll() is not None:
                 raise AssertionError(child.communicate())
             time.sleep(0.1)
@@ -160,7 +170,7 @@ def verify_foreground(phase):
         assert child.returncode == 0, (out, err)
         native.reload()
         assert not native.attrs['State']['Running']
-        assert b'FOREGROUND_STOP' in native.logs()
+        assert b'FOREGROUND_STOP' in native.logs(), (native.attrs['State'], native.logs(), out, err)
         print('PASS Ctrl-C stops native lifetime in ' + phase, flush=True)
     finally:
         if child.poll() is None:
@@ -184,12 +194,38 @@ def main():
         native.remove(force=True)
     verify_foreground('startup-interrupt')
     verify_foreground('ready-interrupt')
+    native = create('tail-cli')
+    try:
+        native.start()
+        child = subprocess.Popen([sys.executable, __file__, 'observe', native.id],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        try:
+            deadline = time.monotonic() + 20
+            while time.monotonic() < deadline:
+                if b'FOREGROUND_READY' in native.logs():
+                    break
+                time.sleep(0.1)
+            else:
+                raise AssertionError('Application never reached idle')
+            time.sleep(0.5)
+            child.send_signal(signal.SIGINT)
+            out, err = child.communicate(timeout=10)
+            assert child.returncode == 0 and b'FOREGROUND_READY' in out, (out, err)
+            native.reload()
+            assert native.attrs['State']['Running']
+            print('PASS standalone tail command SIGINT on idle native logs leaves container running', flush=True)
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.communicate()
+    finally:
+        native.remove(force=True)
     print('EXPERIMENT_COMPLETE', flush=True)
 
 
 if __name__ == '__main__':
     if len(sys.argv) == 3:
         _, operation, identifier = sys.argv
-        run_child(foreground if operation == 'foreground' else check_core_tail, identifier)
+        run_child({'foreground': foreground, 'tail': check_core_tail, 'observe': observe}[operation], identifier)
     else:
         main()
