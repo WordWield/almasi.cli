@@ -44,12 +44,13 @@ class Platform(a.Singleton):
 		labels    = {self._OWNER_LABEL: name}
 		container = await a.Container.get(name, labels=labels)
 
+		root     = os.path.realpath(os.path.expanduser(platform.Constants.PROJECT_DIRECTORY))
+		settings = platform.Constants.read(os.path.join(root, '.secrets', '.env'))
+		port     = int(settings.get('PORT', platform.Constants.PORT))
+
 		if container is None:
 			home      = os.path.realpath(os.path.expanduser('~'))
-			root      = os.path.realpath(os.path.expanduser(platform.Constants.PROJECT_DIRECTORY))
 			directory = os.path.dirname(root)
-			settings  = platform.Constants.read(os.path.join(root, '.secrets', '.env'))
-			port      = int(settings.get('PORT', platform.Constants.PORT))
 			token     = os.environ.get('GH_TOKEN')
 
 			if a.services.Git.is_valid_token(token) and 0 < port < 65536:
@@ -89,6 +90,10 @@ class Platform(a.Singleton):
 				raise ValueError('Provide the approved read-only GH_TOKEN and a fixed Platform port')
 
 		await container.start()
+		result = await container.execute([*cli.runtime['DISCOVERY'], '', str(port),
+			str(platform.Constants.REQUEST_TIMEOUT)])
+		if result.exit_code != 0:
+			raise RuntimeError('Invalid Platform Discovery')
 
 	# ======================================================================
 	# PUBLIC METHODS
