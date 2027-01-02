@@ -243,7 +243,7 @@ class TestCli(cli.Tester):
 			'State': {'Status': 'running', 'Running': True, 'StartedAt': 'generation-one'},
 			'NetworkSettings': {'Networks': {'almasi-project-' + identity: {'NetworkID': network_id}}},
 			'HostConfig': {'NetworkMode': network_id},
-			'Config': {'Cmd': [identity, url, '0.0.0.0', '80']}
+			'Config': {'Cmd': [f'platform.{identity}', url, '0.0.0.0', '80']}
 		}
 		created = {**running, 'State': {'Status': 'created', 'Running': False}}
 		container = Mock(id=identifier, start=AsyncMock())
