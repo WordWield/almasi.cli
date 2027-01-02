@@ -14,9 +14,11 @@ import inspect
 import logging
 import os
 import signal
+import stat
 import sys
 import tempfile
 import traceback
+from contextlib import suppress
 from functools import partial
 
 import almasi
@@ -25,6 +27,7 @@ from almasi import a, cli
 
 class Cli:
 
+	_READY_VARIABLE = 'ALMASI_READY_FIFO'  # Native readiness resource supplied by the runtime.
 	_APPLICATIONS = ('project', 'platform')  # Commands selecting an inherited application namespace.
 	# ======================================================================
 	# PRIVATE METHODS
@@ -60,16 +63,26 @@ class Cli:
 
 	# Retain a returned execution through completion and cancel it on interruption.
 	# ----------------------------------------------------------------------
-	async def _execute(self, method, values, tail=None):
+	async def _execute(self, method, values, tail, readiness):
 		result = method(**values)
 
 		if inspect.isawaitable(result) and not isinstance(result, a.Future):
 			result = await result
 
 		if isinstance(result, a.Future):
+			descriptor = None
 			try:
+				if readiness is not None:
+					with suppress(FileExistsError):
+						os.mkfifo(readiness, 0o600)
+					if stat.S_ISFIFO(os.lstat(readiness).st_mode) and not result.is_done():
+						descriptor = os.open(readiness, os.O_RDWR | os.O_NOFOLLOW)
+					else:
+						raise RuntimeError('Application readiness cannot be published')
 				await result
 			finally:
+				if descriptor is not None:
+					os.close(descriptor)
 				await result.acancel()
 
 				if result.status == a.Future.FAILED:
@@ -101,11 +114,15 @@ class Cli:
 		if controller_name in self._APPLICATIONS and method_name in ('start', 'stop'):
 			getattr(almasi, controller_name).extend('cli')
 
+		readiness = os.environ.get(self._READY_VARIABLE) if (
+			controller_name in self._APPLICATIONS and method_name == 'start'
+		) else None
+
 		previous = signal.signal(signal.SIGTERM, signal.default_int_handler)
 		thread   = a.Thread()
 
 		try:
-			lifetime_future = thread.start(partial(self._execute, method, values, tail))
+			lifetime_future = thread.start(partial(self._execute, method, values, tail, readiness))
 
 			try:
 				lifetime_future.get_result()

@@ -205,15 +205,7 @@ class Project(a.Singleton):
 				Mount(os.path.join(constants.RUNTIME_ROOT, '.secrets'),
 					os.path.dirname(configuration), type='bind', read_only=True)
 			],
-			init = True,
-			healthcheck = {
-				'test': ['CMD', 'python', '-c',
-					f'import http.client, json, sys; c = http.client.HTTPConnection("127.0.0.1", {port}, timeout={constants.REQUEST_TIMEOUT}); '
-					f'c.request("GET", {almasi.http.services.Discovery.ADDRESS!r}); r = c.getresponse(); '
-					'sys.exit(not (r.status == 200 and isinstance(json.load(r), dict)))'],
-				'interval': 10**9, 'timeout': constants.REQUEST_TIMEOUT * 10**9,
-				'start_period': constants.START_TIMEOUT * 10**9, 'retries': 1
-			}
+			init = True
 		)
 
 		try:

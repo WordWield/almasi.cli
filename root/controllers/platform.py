@@ -33,11 +33,6 @@ class Platform(a.Singleton):
 	_SYSCTLS       = {  # Prevent routing between the attached Project networks.
 		'net.ipv4.ip_forward': '0', 'net.ipv6.conf.all.forwarding': '0'
 	}
-	_HEALTHCHECK   = (  # Verify the existing Discovery interface at the actual ingress address.
-		'import json, socket, sys, urllib.request; '
-		'host = socket.gethostbyname(socket.gethostname()); '
-		'assert isinstance(json.load(urllib.request.urlopen(f"http://{host}:{sys.argv[1]}/api")), dict)'
-	)
 
 	# ======================================================================
 	# PRIVATE METHODS
@@ -74,11 +69,7 @@ class Platform(a.Singleton):
 					labels      = labels,
 					init        = True,
 					network     = 'bridge',
-					sysctls     = self._SYSCTLS,
-					healthcheck = {
-						'test': ['CMD', 'python', '-c', self._HEALTHCHECK, str(port)],
-						'interval': 10**9, 'timeout': 10**9, 'start_period': 180 * 10**9, 'retries': 1
-					}
+					sysctls     = self._SYSCTLS
 				)
 				try:
 					await container.create()

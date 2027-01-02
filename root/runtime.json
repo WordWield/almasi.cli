@@ -7,6 +7,7 @@
   "ENVIRONMENT": {
     "ALMASI_PATH": "/opt/almasi/libraries",
     "PYTHONUNBUFFERED": "1",
+    "ALMASI_READY_FIFO": "/run/almasi-ready",
     "GIT_CONFIG_COUNT": "2",
     "GIT_CONFIG_KEY_0": "credential.https://github.com.helper",
     "GIT_CONFIG_VALUE_0": "",
