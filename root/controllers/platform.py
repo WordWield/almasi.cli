@@ -61,7 +61,8 @@ class Platform(a.Singleton):
 					command     = [*self._COMMAND, name, url or ''],
 					working_dir = root,
 					environment = {**cli.runtime['ENVIRONMENT'], 'HOME': home,
-						'GH_TOKEN': token},
+						'GH_TOKEN': token, 'FORCE_COLOR': os.environ.get('FORCE_COLOR',
+						'1' if sys.stderr.isatty() else '0')},
 					volumes     = {
 						directory: {'bind': directory, 'mode': 'rw'},
 						self._ENGINE_SOCKET: {'bind': self._ENGINE_SOCKET, 'mode': 'rw'}
@@ -88,7 +89,37 @@ class Platform(a.Singleton):
 			else:
 				raise ValueError('Provide the approved read-only GH_TOKEN and a fixed Platform port')
 
-		await container.start()
+		output_future = a.Thread.get_current().run(self._tail, container, self._STREAMS)
+		try:
+			lifetime_future = await container.start()
+		except BaseException:
+			try:
+				await container.stop()
+			finally:
+				await output_future.acancel()
+			raise
+
+		return lifetime_future
+
+	# Preserve each native stream's terminal destination.
+	# ----------------------------------------------------------------------
+	async def _write_stream(self, container, stream):
+		async with aclosing(container.tail(stream)) as output:
+			async for chunk in output:
+				target = getattr(sys, stream).buffer
+				target.write(chunk)
+				target.flush()
+
+	# Follow the requested channels using the same observation for start and tail.
+	# ----------------------------------------------------------------------
+	async def _tail(self, container, streams):
+		if set(streams) <= set(self._STREAMS):
+			done_futures, _ = await a.await_all(*(self._write_stream(container, stream) for stream in set(streams)),
+				cancel_on_error=True)
+			for output_future in done_futures:
+				await output_future
+		else:
+			raise ValueError('Expected stdout and/or stderr')
 
 	# ======================================================================
 	# PUBLIC METHODS
@@ -112,7 +143,7 @@ class Platform(a.Singleton):
 				result = await platform.start(name, url or None,
 					host=socket.gethostbyname(socket.gethostname()))
 			else:
-				await self._start_container(platform, name, url)
+				result = await self._start_container(platform, name, url)
 		else:
 			raise ValueError('Expected the configured Platform identity')
 
@@ -130,9 +161,6 @@ class Platform(a.Singleton):
 		container = await a.Container.get(name, labels={self._OWNER_LABEL: name})
 
 		if container is not None:
-			async with aclosing(container.tail(*(streams or self._STREAMS))) as output:
-				async for chunk in output:
-					sys.stdout.buffer.write(chunk)
-					sys.stdout.buffer.flush()
+			await self._tail(container, streams or self._STREAMS)
 		else:
 			raise RuntimeError('Platform container does not exist')

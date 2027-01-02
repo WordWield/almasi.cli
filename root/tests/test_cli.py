@@ -187,7 +187,8 @@ class TestCli(cli.Tester):
 			identifier = 'a' * 64
 
 			for should_recover in (True, False):
-				existing = Mock(start=AsyncMock())
+				lifetime_future = a.Future()
+				existing = Mock(start=AsyncMock(return_value=lifetime_future))
 				recovered = existing if should_recover else None
 				error = FileExistsError('Native container name conflict')
 				error.__cause__ = APIError('Native conflict', explanation=f' by container "{identifier}"')
@@ -204,7 +205,7 @@ class TestCli(cli.Tester):
 					patch.dict(os.environ, {'HOME': directory, 'GH_TOKEN': 'test-read-token'})
 				):
 					if recovered is not None:
-						assert await cli.controllers.Platform.start() is None
+						assert await cli.controllers.Platform.start() is lifetime_future
 					else:
 						try:
 							await cli.controllers.Platform.start()
